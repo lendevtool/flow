@@ -1,18 +1,16 @@
 <template>
-  <i
-    id="toggleTheme"
-    class="mr-16 cursor-pointer"
-    :class="appStore.isDark ? 'i-fe:moon' : 'i-fe:sun'"
-    @click="toggleDark"
-  />
+  <button id="toggleTheme" type="button" class="mr-16 flex cursor-pointer bg-transparent" :aria-label="t(appStore.isDark ? '切换为浅色主题' : '切换为深色主题')" @click="toggleDark">
+    <i :class="appStore.isDark ? 'i-fe:moon' : 'i-fe:sun'" aria-hidden="true" />
+  </button>
 </template>
 
 <script setup>
+import { t } from '@/i18n'
 import { useAppStore } from '@/store'
 
 const appStore = useAppStore()
 async function toggleDark({ clientX, clientY }) {
-  if (!document.startViewTransition) {
+  if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     return appStore.toggleDark()
   }
 

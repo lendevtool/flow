@@ -43,9 +43,23 @@ mybatis-flex:
     local-cache-scope: statement
 
 flow:
+  scheduling:
+    audit-threads: 1
+    business-threads: 1
+    maintenance-threads: 2
+    open-api-threads: 2
+  edit-revision:
+    required: ${FLOW_EDIT_REVISION_REQUIRED:false}
   api-docs:
     public: ${FLOW_API_DOCS_PUBLIC:false}
   open-api:
+    calls:
+      capacity: 10000
+      batch-size: 500
+      flush-delay: 1s
+      max-batches: 8
+      flush-budget: 500ms
+      shutdown-budget: 5s
     enabled: ${FLOW_OPEN_API_ENABLED:false}
     environment: ${FLOW_OPEN_API_ENVIRONMENT:local}
     public-base-url: ${FLOW_OPEN_API_BASE_URL:http://localhost:7086}

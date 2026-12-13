@@ -2,13 +2,14 @@
   <div class="h-full flex flex-col">
     <n-alert v-if="listFailed || optionsFailed" type="error" class="mb-12 shrink-0">
       {{ t('加载失败') }}
-      <n-button text @click="reload">
+      <n-button text @click="retryFailed">
         {{ t('重试') }}
       </n-button>
     </n-alert>
     <MeCrud
       ref="table"
       v-model:query-items="filters"
+      failure-mode="external"
       :columns="columns"
       :get-data="api.templates"
       :page-size="20"
@@ -141,6 +142,13 @@ async function loadAccounts() {
   }
 }
 
+function retryFailed() {
+  if (optionsFailed.value)
+    void loadAccounts()
+  if (listFailed.value)
+    void table.value?.retry()
+}
+
 function reload() {
   void loadAccounts()
   void table.value?.handleSearch()
@@ -154,7 +162,7 @@ function open(row: MailTemplate | null = null) {
 function saved() {
   editor.value = null
   window.$message.success(t('操作成功'))
-  void table.value?.handleSearch(true)
+  void table.value?.refresh()
 }
 
 onMounted(reload)

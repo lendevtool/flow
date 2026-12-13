@@ -1,6 +1,5 @@
 import { t } from '@/i18n'
 import { request } from '@/utils'
-import { resolveResError } from '@/utils/http/helpers'
 
 export type PasswordCharacterType = 'uppercase' | 'lowercase' | 'digit' | 'special'
 
@@ -26,10 +25,8 @@ export const passwordApi = {
 
 export function passwordChangeError(error: unknown): string {
   if (typeof error === 'object' && error !== null) {
-    if ('code' in error && error.code === 401) {
-      resolveResError(401)
+    if ('code' in error && error.code === 401)
       return t('登录已过期，请重新登录')
-    }
     if ('message' in error && typeof error.message === 'string' && error.message)
       return error.message
   }

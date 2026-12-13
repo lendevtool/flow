@@ -5,7 +5,8 @@ import { usePermissionStore } from '../src/store/modules/permission'
 import { useTabStore } from '../src/store/modules/tab'
 import { setupInterceptors } from '../src/utils/http/interceptors'
 
-const { push, resolveResError } = vi.hoisted(() => ({
+const { push, resolveResError, auth } = vi.hoisted(() => ({
+  auth: { accessToken: 'test-token', sessionExpired: false },
   push: vi.fn(),
   resolveResError: vi.fn(),
 }))
@@ -16,7 +17,7 @@ vi.mock('../src/store/modules/router', () => ({
 }))
 vi.mock('@/utils', () => import('../src/utils/is.js'))
 vi.mock('@/store', () => ({
-  useAuthStore: () => ({ accessToken: 'test-token' }),
+  useAuthStore: () => auth,
 }))
 vi.mock('../src/utils/http/helpers', async (importOriginal) => {
   const helpers = await importOriginal()
@@ -25,6 +26,7 @@ vi.mock('../src/utils/http/helpers', async (importOriginal) => {
 })
 
 beforeEach(() => {
+  auth.sessionExpired = false
   setActivePinia(createPinia())
   vi.clearAllMocks()
 })
@@ -140,6 +142,41 @@ describe('request failures', () => {
     })
     setupInterceptors(client)
     await expect(client.post('/workflow/definitions', {}, { needTip: false })).rejects.toMatchObject({ code: 500, message })
+  })
+
+  it('routes quiet protected 401s to session recovery once and leaves anonymous requests alone', async () => {
+    const confirm = vi.fn()
+    vi.stubGlobal('$dialog', { confirm })
+    try {
+      const client = axios.create({
+        adapter: async config => ({
+          status: 200,
+          config,
+          headers: { 'content-type': 'application/json' },
+          data: { code: 401 },
+        }),
+      })
+      setupInterceptors(client)
+      for (const options of [
+        { needToken: false },
+        { handlesAuth: true },
+        {
+          silentCodes: [401],
+        },
+      ]) {
+        await expect(client.get('/test', { needTip: false, ...options })).rejects.toMatchObject({ code: 401 })
+      }
+      expect(confirm).not.toHaveBeenCalled()
+      await Promise.allSettled([
+        client.get('/test', { needTip: false }),
+        client.get('/test', { needTip: false }),
+      ])
+      expect(confirm).toHaveBeenCalledOnce()
+      expect(auth.sessionExpired).toBe(true)
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('honors needTip for network errors without a response', async () => {

@@ -12,6 +12,7 @@
       <n-button @click="emit('update:cursor', formatBusinessToday())">
         {{ t('今天') }}
       </n-button>
+      <n-date-picker type="date" class="w-148" :formatted-value="cursor" value-format="yyyy-MM-dd" :clearable="false" :input-props="{ 'aria-label': t('跳转日期') }" @update:formatted-value="jump" />
       <strong class="text-18">{{ heading }}</strong>
     </n-space>
     <n-radio-group :value="period" @update:value="setPeriod">
@@ -37,6 +38,11 @@ const days = computed(() => calendarDays(props.cursor, props.period))
 const heading = computed(() => props.period === 'week'
   ? `${days.value[0]} ~ ${days.value.at(-1)}`
   : new Intl.DateTimeFormat(language.value, { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${props.cursor}T00:00:00Z`)))
+
+function jump(date: string | null) {
+  if (date)
+    emit('update:cursor', date)
+}
 
 function setPeriod(value: string | number | boolean) {
   if (value === 'week' || value === 'month')

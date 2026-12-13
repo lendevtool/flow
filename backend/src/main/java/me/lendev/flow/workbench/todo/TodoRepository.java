@@ -33,6 +33,10 @@ class TodoRepository {
 
     private final TodoMapper mapper;
 
+    Set<Long> visibleIds(List<Long> ids, int viewer) {
+        return ids.isEmpty() ? Set.of() : Set.copyOf(mapper.visibleIds(ids, viewer));
+    }
+
     /**
      * 请求键命中的已有待办及其内容摘要，用于幂等回放比对。
      */

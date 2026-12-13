@@ -14,6 +14,15 @@ import tools.jackson.databind.ObjectMapper;
 class ProductRulesTest {
 
     @Test
+    void sameOrEarlierTimestampAdvancesTheSharedPriceBoundaryByOneMillisecond() {
+        var previous = java.time.LocalDateTime.of(2026, 12, 12, 18, 0);
+        var next = previous.plusNanos(1_000_000);
+        assertThat(ProductPricing.nextStart(previous, previous)).isEqualTo(next);
+        assertThat(ProductPricing.nextStart(previous, previous.minusSeconds(1))).isEqualTo(next);
+        assertThat(ProductPricing.nextStart(previous, previous.plusSeconds(1))).isEqualTo(previous.plusSeconds(1));
+    }
+
+    @Test
     void inFlightDelistConflictsWithEveryPriceButPricesAreScopedBySku() {
         assertThat(ProductRules.conflicts("DELIST", null, "REPRICE", 33L)).isTrue();
         assertThat(ProductRules.conflicts("REPRICE", 33L, "DELIST", null)).isTrue();

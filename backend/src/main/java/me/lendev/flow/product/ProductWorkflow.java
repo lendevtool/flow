@@ -153,6 +153,22 @@ class ProductWorkflow implements WorkflowBusinessSource {
     }
 
     /**
+     * 与 mayRead 共用商品查看权限，只检查一次用户角色并批量核对所有来源。
+     */
+    @Override
+    public boolean mayReadAll(List<Source> sources, int viewer) {
+        if (!access.has(viewer, ProductAccess.VIEW) || sources.stream().anyMatch(source ->
+                !MODULE.equals(source.module()) || !(LAUNCH.equals(source.type()) || OPERATION.equals(source.type())))) {
+            return false;
+        }
+        return repository.productsExist(sourceIds(sources, LAUNCH)) && repository.operationsExist(sourceIds(sources, OPERATION));
+    }
+
+    private static List<Long> sourceIds(List<Source> sources, String type) {
+        return sources.stream().filter(source -> type.equals(source.type())).map(source -> id(source.id())).distinct().toList();
+    }
+
+    /**
      * @param source         业务来源
      * @param assigneeUserId 待办指派人用户 ID
      * @return 来源对应的商品存在且指派人具备查看权限时返回 {@code true}

@@ -1,33 +1,22 @@
 package me.lendev.flow.docgen;
 
-import static me.lendev.flow.audit.AuditField.visible;
-import static me.lendev.flow.audit.AuditOperation.*;
 import static me.lendev.flow.docgen.DocGenerationModels.*;
 import static me.lendev.flow.docgen.DocGenerationSupport.*;
 import static me.lendev.flow.document.DocumentGenerationFiles.Target.GENERATION;
 
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 
 import lombok.extern.slf4j.Slf4j;
+import me.lendev.flow.docgen.DocGenerationRepository.GenerationHistoryRow;
 import me.lendev.flow.docgen.entity.DocGenRecord;
-import me.lendev.flow.docgen.entity.DocGenVersion;
-import me.lendev.flow.docgen.render.RenderFailure;
 import me.lendev.flow.document.DocumentCenter;
 import me.lendev.flow.document.DocumentGenerationFiles;
 import me.lendev.flow.document.SftpDocumentStorageProperties;
@@ -48,28 +37,28 @@ import tools.jackson.databind.ObjectMapper;
 @Slf4j
 public class DocumentGenerationService {
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
-    private static final int INPUT_BYTES = 4 * 1024 * 1024;
-    private static final int INPUT_DEPTH = 32;
     private static final Set<String> STATUSES = Set.of(RUNNING, SUCCEEDED, FAILED);
 
     private final DocGenerationRepository repository;
     private final DocGenerationTemplates templates;
     private final DocumentGenerationFiles files;
     private final SftpDocumentStorageProperties sftp;
-    private final DocGenerationAudit audit;
-    private final DocGenerationTemplateGraph graph;
-    private final ObjectMapper json;
     private final Clock clock;
     private final TransactionTemplate transactions;
     private final Duration retention;
     private final Duration runningTimeout;
     private final DocGenerationQuota quota;
-    private final long maxOutputBytes;
+    private final DocGenerationMaintenanceService maintenance;
+    private final DocGenerationCompletion completion;
+
+    private final GenerationReservation reservation;
+    private final GenerationRenderer renderer;
 
     DocumentGenerationService(DocGenerationRepository repository, DocGenerationTemplates templates,
                               DocumentGenerationFiles files, SftpDocumentStorageProperties sftp, DocGenerationTemplateGraph graph,
                               ObjectMapper json, DocGenerationAudit audit,
                               Clock clock, PlatformTransactionManager manager, DocGenerationQuota quota,
+                              DocGenerationMaintenanceService maintenance, DocGenerationCompletion completion,
                               @Value("${document.generation.input-retention:30d}") Duration retention,
                               @Value("${document.generation.running-timeout:5m}") Duration runningTimeout,
                               @Value("${spring.servlet.multipart.max-file-size:5MB}") DataSize maxOutputBytes) {
@@ -80,15 +69,15 @@ public class DocumentGenerationService {
         this.templates = templates;
         this.files = files;
         this.sftp = sftp;
-        this.audit = audit;
-        this.graph = graph;
-        this.json = json;
         this.clock = clock;
         this.transactions = new TransactionTemplate(manager);
         this.retention = retention;
         this.runningTimeout = runningTimeout;
         this.quota = quota;
-        this.maxOutputBytes = maxOutputBytes.toBytes();
+        this.maintenance = maintenance;
+        this.completion = completion;
+        this.reservation = new GenerationReservation(repository, templates, audit, json, clock, transactions);
+        this.renderer = new GenerationRenderer(templates, files, graph, maxOutputBytes.toBytes());
     }
 
     /**
@@ -109,8 +98,8 @@ public class DocumentGenerationService {
      * 以已授权的员工或应用身份生成 DOCX，相同幂等请求返回原记录。
      */
     public GenerationView generate(Actor actor, String requestKey, long templateVersionId, JsonNode input) {
-        String key = normalizeKey(requestKey);
-        String hash = hash(templateVersionId, input);
+        String key = reservation.normalizeKey(requestKey);
+        String hash = reservation.hash(templateVersionId, input);
         var repeated = repository.byRequest(actor, key);
         if (repeated != null) return replay(repeated, hash);
         return quota.run(() -> actor.appId() == null ? renderNew(actor, key, hash, templateVersionId, input)
@@ -163,7 +152,8 @@ public class DocumentGenerationService {
         }
         var result = repository.history(actor, filter, dateBoundary(filter.startDate(), false),
                 dateBoundary(filter.endDate(), true));
-        return new Slice<>(result.records().stream().map(this::view).toList(), result.total());
+        var cutoff = now(clock).minus(retention);
+        return new Slice<>(result.records().stream().map(row -> view(row, cutoff)).toList(), result.total());
     }
 
     Slice<FileView> files(int actor, FileQuery filter) {
@@ -186,111 +176,30 @@ public class DocumentGenerationService {
      * 有界回收已到期快照，并确认处理超时记录的最终状态。
      */
     public void maintain() {
-        system("文档生成记录清理", () -> {
-            var time = now(clock);
-            int purged = purgeExpiredInputs(time.minus(retention));
-            var cutoff = time.minus(runningTimeout);
-            var stale = repository.stale(cutoff);
-            if (purged > 0 || !stale.isEmpty()) {
-                log.info("文档生成定时清理，purgedInputs={}，staleScanned={}", purged, stale.size());
-            }
-            recoverStaleGenerations(stale);
-            reclaimUnadoptedFiles(cutoff);
-            return null;
-        });
-    }
-
-    private int purgeExpiredInputs(LocalDateTime expiration) {
-        int purged = 0;
-        for (long id : repository.expiredInputs(expiration)) {
-            if (Boolean.TRUE.equals(transactions.execute(status -> purge(id, expiration)))) purged++;
-        }
-        return purged;
-    }
-
-    private void recoverStaleGenerations(List<Long> stale) {
-        for (long id : stale) {
-            try {
-                var unused = transactions.execute(status -> recover(id));
-                if (unused != null) unused.forEach(version -> discard(id, version, 0));
-            } catch (RuntimeException failure) {
-                log.warn("恢复生成记录失败，generationId={}，errorType={}", id, failure.getClass().getSimpleName());
-            }
-        }
-    }
-
-    private void reclaimUnadoptedFiles(LocalDateTime cutoff) {
-        for (var candidate : files.unadopted(cutoff)) {
-            try {
-                transactions.executeWithoutResult(status -> reclaim(candidate));
-            } catch (RuntimeException failure) {
-                log.warn("回收未绑定的文档失败，documentVersionId={}，errorType={}",
-                        candidate.versionId(), failure.getClass().getSimpleName());
-            }
-        }
-    }
-
-    private void reclaim(DocumentGenerationFiles.Unadopted candidate) {
-        if (candidate.target() == GENERATION) {
-            var generation = repository.generation(candidate.recordId(), true);
-            if (generation != null && (RUNNING.equals(generation.getStatus())
-                    || Objects.equals(generation.getOutputVersionId(), candidate.versionId()))) return;
-        } else {
-            var version = repository.version(candidate.recordId(), true);
-            if (version != null && Objects.equals(version.getDocumentVersionId(), candidate.versionId())) return;
-        }
-        files.discard(candidate.target(), candidate.recordId(), candidate.documentId(), candidate.versionId(), 0);
+        maintenance.maintain(retention, runningTimeout);
     }
 
     private GenerationView renderNew(Actor actor, String key, String hash, long versionId, JsonNode input) {
-        var selected = currentVersion(versionId, false);
-        try {
-            graph.validateInput(selected, input);
-        } catch (RenderFailure failure) {
-            throw renderFailure(failure, false);
-        }
+        var selected = reservation.currentVersion(versionId, false);
+        renderer.validate(selected, input);
         DocGenRecord row;
         try {
-            row = transactions.execute(status -> reserve(actor, key, hash, versionId, input));
+            row = reservation.create(actor, key, hash, versionId, input);
         } catch (DuplicateKeyException duplicate) {
             var original = repository.byRequest(actor, key);
             if (original == null) throw duplicate;
             return replay(original, hash);
         }
-        byte[] rendered;
-        try {
-            rendered = graph.render(selected, input, actor.fileActor());
-        } catch (RuntimeException failure) {
-            String code = switch (failure) {
-                case DocGenerationFailure businessFailure -> businessFailure.code();
-                case RenderFailure renderFailure -> renderFailure.code();
-                default -> "RENDER_FAILED";
-            };
-            return failed(row, code, failure);
+        var result = renderer.render(actor, selected, input, row);
+        if (result.errorCode() != null) {
+            return failed(row, result.errorCode());
         }
-        if (rendered.length > maxOutputBytes) {
-            return failed(row, "FILE_TOO_LARGE", null);
-        }
-        var templateName = templates.require(selected.getTemplateId(), false).getName();
-        var filename = templateName.replace('/', '-').replace('\\', '-').replaceAll("\\p{Cntrl}", "")
-                + "-" + row.getId() + ".docx";
-        DocumentCenter.Version uploaded;
-        long uploadStarted = System.nanoTime();
-        try (var source = new ByteArrayInputStream(rendered)) {
-            var content = new DocumentCenter.Upload(filename, DOCX_TYPE, rendered.length, source);
-            uploaded = files.upload(GENERATION, row.getId(), null, actor.fileActor(), filename, content);
-            log.info("成品已上传，generationId={}，uploadElapsedMs={}", row.getId(),
-                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - uploadStarted));
-        } catch (RuntimeException | java.io.IOException failure) {
-            log.warn("成品上传失败，generationId={}，uploadElapsedMs={}", row.getId(),
-                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - uploadStarted));
-            return failed(row, "STORAGE_UNAVAILABLE", failure);
-        }
+        var uploaded = result.file();
         try {
             var completed = transactions.execute(status -> accept(row.getId(), uploaded, actor.fileActor()));
             if (!SUCCEEDED.equals(completed.getStatus())
                     || !Objects.equals(uploaded.id(), completed.getOutputVersionId())) {
-                discard(row.getId(), uploaded, actor.fileActor());
+                renderer.discard(row.getId(), uploaded, actor.fileActor());
             }
             return view(completed);
         } catch (RuntimeException failure) {
@@ -300,108 +209,20 @@ public class DocumentGenerationService {
         }
     }
 
-    private DocGenRecord reserve(Actor actor, String key, String hash, long versionId, JsonNode input) {
-        currentVersion(versionId, true);
-        var row = new DocGenRecord();
-        row.setTemplateVersionId(versionId);
-        row.setCreatedBy(actor.userId());
-        row.setCreatedByAppId(actor.appId());
-        row.setRequestKey(key);
-        row.setRequestHash(hash);
-        row.setInputJson(input);
-        row.setStatus(RUNNING);
-        row.setCreatedAt(now(clock));
-        repository.insert(row);
-        audit.generation(DOCGEN_CREATE, row.getId(), Map.of("templateVersionId", visible("模板版本", versionId)));
-        return row;
-    }
-
-    private DocGenVersion currentVersion(long id, boolean lockTemplate) {
-        var version = repository.version(id, false);
-        if (version == null || !PUBLISHED.equals(version.getStatus())) throw DocGenerationFailure.templateMissing();
-        var template = templates.require(version.getTemplateId(), lockTemplate);
-        Boolean enabled = template.getEnabled();
-        if (enabled == null || !enabled.booleanValue() || !Objects.equals(template.getCurrentVersionId(), id)) {
-            throw DocGenerationFailure.conflict("TEMPLATE_VERSION_CHANGED", "模板已停用或切换版本，请刷新");
-        }
-        return version;
-    }
-
     private DocGenRecord accept(long id, DocumentCenter.Version file, int actor) {
         var row = repository.generation(id, true);
         if (RUNNING.equals(row.getStatus())) {
-            files.bind(GENERATION, id, file.documentId(), file.id(), actor);
-            row.setOutputDocumentId(file.documentId());
-            row.setOutputVersionId(file.id());
-            row.setStatus(SUCCEEDED);
-            row.setFinishedAt(now(clock));
-            repository.save(row);
-            audit.generation(DOCGEN_FINISH, id, Map.of("status", visible("生成状态", SUCCEEDED),
-                    "outputVersionId", visible("成品文件版本", file.id())));
-            log.info("文档生成成功，generationId={}，templateVersionId={}，versionId={}，elapsedMs={}",
-                    id, row.getTemplateVersionId(), file.id(), durationMillis(row));
+            completion.accept(row, file, actor, now(clock));
         }
         return row;
     }
 
-    private GenerationView failed(DocGenRecord row, String code, Exception failure) {
-        if (failure != null) {
-            log.warn("文档生成失败，generationId={}，code={}，errorType={}",
-                    row.getId(), code, failure.getClass().getSimpleName());
-        }
+    private GenerationView failed(DocGenRecord row, String code) {
         return view(transactions.execute(status -> {
             var current = repository.generation(row.getId(), true);
-            if (RUNNING.equals(current.getStatus())) fail(current, code);
+            if (RUNNING.equals(current.getStatus())) completion.fail(current, code, now(clock));
             return current;
         }));
-    }
-
-    private void fail(DocGenRecord row, String code) {
-        row.setStatus(FAILED);
-        row.setFinishedAt(now(clock));
-        row.setErrorCode(code);
-        repository.save(row);
-        audit.generation(DOCGEN_FINISH, row.getId(),
-                Map.of("status", visible("生成状态", FAILED), "errorCode", visible("失败原因", code)));
-        log.info("文档生成结束，generationId={}，code={}，elapsedMs={}", row.getId(), code,
-                durationMillis(row));
-    }
-
-    private static long durationMillis(DocGenRecord row) {
-        return Duration.between(instant(row.getCreatedAt()), instant(row.getFinishedAt())).toMillis();
-    }
-
-    private List<DocumentCenter.Version> recover(long id) {
-        var row = repository.generation(id, true);
-        if (row == null || !RUNNING.equals(row.getStatus())) return List.of();
-        var uploaded = files.readyGeneration(id, 0);
-        if (uploaded.size() == 1) {
-            accept(id, uploaded.getFirst(), 0);
-            return List.of();
-        }
-        fail(row, uploaded.isEmpty() ? "GENERATION_TIMEOUT" : "GENERATION_OUTPUT_CONFLICT");
-        log.warn("等待生成结果超时，generationId={}，候选文件版本={}", id,
-                uploaded.stream().map(DocumentCenter.Version::id).toList());
-        return uploaded;
-    }
-
-    private boolean purge(long id, LocalDateTime threshold) {
-        var row = repository.generation(id, true);
-        if (row != null && row.getFinishedAt() != null && !row.getFinishedAt().isAfter(threshold)
-                && row.getInputJson() != null) {
-            repository.clearInput(id);
-            audit.generation(DOCGEN_PURGE_INPUT, id, Map.of("purged", visible("输入快照已清理", true)));
-            return true;
-        }
-        return false;
-    }
-
-    private void discard(long id, DocumentCenter.Version file, int actor) {
-        try {
-            files.discard(GENERATION, id, file.documentId(), file.id(), actor);
-        } catch (RuntimeException failure) {
-            log.warn("未采用的生成文件暂未清理，generationId={}，versionId={}", id, file.id());
-        }
     }
 
     private void readFile(Actor actor, DocGenRecord row, DocumentCenter.Download writer) {
@@ -426,52 +247,23 @@ public class DocumentGenerationService {
     private GenerationView view(DocGenRecord row) {
         var version = repository.version(row.getTemplateVersionId(), false);
         var template = templates.require(version.getTemplateId(), false);
-        return new GenerationView(id(row.getId()), id(template.getId()), id(version.getId()), template.getName(),
-                version.getVersionNo(), row.getStatus(), row.getErrorCode(), instant(row.getCreatedAt()),
-                instant(row.getFinishedAt()), hasInput(row), SUCCEEDED.equals(row.getStatus()));
+        return view(new GenerationHistoryRow(row.getId(), template.getId(), version.getId(), template.getName(),
+                version.getVersionNo(), row.getStatus(), row.getErrorCode(), row.getCreatedAt(), row.getFinishedAt(),
+                row.getInputJson() != null), now(clock).minus(retention));
+    }
+
+    private static GenerationView view(GenerationHistoryRow row, LocalDateTime cutoff) {
+        return new GenerationView(id(row.getId()), id(row.getTemplateId()), id(row.getTemplateVersionId()), row.getTemplateName(),
+                row.getVersionNo(), row.getStatus(), row.getErrorCode(), instant(row.getCreatedAt()), instant(row.getFinishedAt()),
+                hasInput(row.isInputPresent(), row.getFinishedAt(), cutoff), SUCCEEDED.equals(row.getStatus()));
     }
 
     private boolean hasInput(DocGenRecord row) {
-        return row.getInputJson() != null
-                && (row.getFinishedAt() == null || row.getFinishedAt().isAfter(now(clock).minus(retention)));
+        return hasInput(row.getInputJson() != null, row.getFinishedAt(), now(clock).minus(retention));
     }
 
-    private String normalizeKey(String key) {
-        if (key == null || !key.matches("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")) {
-            throw DocGenerationFailure.invalid("Idempotency-Key 必须为标准 UUID");
-        }
-        return key.toLowerCase(Locale.ROOT);
-    }
-
-    private String hash(long versionId, JsonNode input) {
-        if (input == null || !input.isObject()) throw DocGenerationFailure.invalid("生成输入必须是 JSON 对象");
-        byte[] content = json.writeValueAsBytes(canonical(input, 0));
-        if (content.length > INPUT_BYTES) {
-            throw new DocGenerationFailure(HttpStatus.CONTENT_TOO_LARGE, "FILE_TOO_LARGE", "生成输入超过 4 MiB");
-        }
-        try {
-            var digest = MessageDigest.getInstance("SHA-256");
-            digest.update((versionId + "\n").getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest.digest(content));
-        } catch (NoSuchAlgorithmException unavailable) {
-            throw new IllegalStateException("JVM 不支持 SHA-256", unavailable);
-        }
-    }
-
-    private JsonNode canonical(JsonNode node, int depth) {
-        if (depth > INPUT_DEPTH) throw DocGenerationFailure.invalid("生成输入嵌套层级过深");
-        if (node.isObject()) {
-            var sorted = json.createObjectNode();
-            node.properties().stream().sorted(java.util.Map.Entry.comparingByKey())
-                    .forEach(field -> sorted.set(field.getKey(), canonical(field.getValue(), depth + 1)));
-            return sorted;
-        }
-        if (node.isArray()) {
-            var sorted = json.createArrayNode();
-            for (var entry : node) sorted.add(canonical(entry, depth + 1));
-            return sorted;
-        }
-        return node;
+    static boolean hasInput(boolean present, LocalDateTime finishedAt, LocalDateTime cutoff) {
+        return present && (finishedAt == null || finishedAt.isAfter(cutoff));
     }
 
     private LocalDateTime dateBoundary(LocalDate date, boolean exclusive) {

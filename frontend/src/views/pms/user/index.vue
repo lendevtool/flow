@@ -10,6 +10,9 @@
     <MeCrud
       ref="$table"
       v-model:query-items="queryItems"
+      list-code="UserMgt"
+      :page-size="20"
+      :page-sizes="[20, 50, 100]"
       :scroll-x="tableScrollWidth"
       :columns="columns"
       :get-data="readUsers"
@@ -172,7 +175,9 @@ import AccountAvatar from '@/components/common/AccountAvatar.vue'
 import PersonLink from '@/components/common/PersonLink.vue'
 import TableActions from '@/components/common/TableActions.vue'
 import { useCrud } from '@/composables'
+import { confirmAction } from '@/composables/useConfirmAction'
 import { t } from '@/i18n'
+import { displayName } from '@/i18n/names'
 import { resourceLabel } from '@/i18n/navigation'
 import { useAppStore, useUserStore } from '@/store'
 import { formatDateTime } from '@/utils'
@@ -351,7 +356,7 @@ const {
       throw error
     }
   },
-  refresh: () => $table.value?.handleSearch(),
+  refresh: () => $table.value?.refresh(),
 })
 
 const primaryOptions = computed(() => activeDepartments.value.filter(department => modalForm.value.departmentIds?.includes(department.value)))
@@ -549,6 +554,7 @@ const columns = computed(() => [
         },
       ]
       return h(TableActions, {
+        rowLabel: row.username,
         actions,
         dropdown: useActionsDropdown.value,
         size: isCompactTable.value ? 'tiny' : 'small',
@@ -628,50 +634,63 @@ async function leadershipImpact(userId) {
   return departmentOptions.value.filter(department => ledIds.has(department.value)).map(department => department.label).join('、')
 }
 
+function targetName(row) {
+  const name = displayName(row.nameCn || row.nickName, row.nameEn)
+  return name
+    ? `${name} (${row.username})`
+    : row.username
+}
+
 async function confirmDelete(row) {
+  return confirmUserChange(row, true)
+}
+
+async function confirmUserChange(row, deleting) {
+  if (row.enableLoading)
+    return
+  const { id } = row
+  const target = targetName(row)
+  row.enableLoading = true
   try {
-    const impact = await leadershipImpact(row.id)
-    handleDelete(row.id, impact
-      ? { content: `${t('确定删除？')} ${t('以下部门的负责人将清空：{0}', impact)}` }
-      : undefined)
+    const departments = await leadershipImpact(id)
+    const impact = departments
+      ? t('以下部门的负责人将清空：{0}', departments)
+      : ''
+    if (deleting)
+      return handleDelete(id, target, impact)
+    confirmAction({
+      action: t('停用用户'),
+      target,
+      impact,
+      write: () => api.update({ id, enable: false }),
+      refresh: () => $table.value?.refresh(),
+    })
   }
   catch {
-    // 取得影响范围后才显示确认。
+    $message.warning(t('无法核对负责部门，请重试。'))
+  }
+  finally {
+    row.enableLoading = false
   }
 }
 
 async function handleEnable(row) {
+  if (row.enableLoading)
+    return
+  const { id } = row
   if (row.enable) {
-    try {
-      const impact = await leadershipImpact(row.id)
-      if (impact) {
-        $dialog.warning({
-          title: t('停用用户'),
-          content: t('以下部门的负责人将清空：{0}', impact),
-          positiveText: t('确定'),
-          negativeText: t('取消'),
-          onPositiveClick: () => saveEnabled(row),
-        })
-        return
-      }
-    }
-    catch {
-      return
-    }
+    return confirmUserChange(row, false)
   }
-  await saveEnabled(row)
-}
-
-async function saveEnabled(row) {
   row.enableLoading = true
   try {
-    await api.update({ id: row.id, enable: !row.enable })
-    row.enableLoading = false
+    await api.update({ id, enable: true })
     $message.success(t('操作成功'))
-    $table.value?.handleSearch()
+    await $table.value?.refresh()
   }
-  catch (error) {
-    console.error(error)
+  catch {
+    // 保持原开关状态，接口错误由拦截器提示。
+  }
+  finally {
     row.enableLoading = false
   }
 }
@@ -713,6 +732,6 @@ function onSave() {
       cb: () => $message.success(t('密码重置成功')),
     })
   }
-  handleSave()
+  return handleSave()
 }
 </script>

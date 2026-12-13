@@ -2,6 +2,8 @@ package me.lendev.flow.workbench.flow;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -63,6 +65,35 @@ class WorkflowBusinessApiTest extends ApiTestBase {
         purchase.limitTargets = false;
         purchase.limitVisible = false;
         purchase.submitted.clear();
+    }
+
+    @Test
+    void forwardingRespectsSourceReadAndReceiverPermissions() throws Exception {
+        String token = loginAsAdmin();
+        installRoles();
+        publish(token, "BUSINESS_FORWARD");
+        var started = data(postJson(ORDER.replace("PO-01", "PO-FORWARD"), token,
+                map("requestKey", "business-forward", "templateCode", "BUSINESS_FORWARD", "title", "Forward")));
+        var task = activeTask(data(getJson(instance(started), token)));
+        var request = map("todoIds", List.of(task.path("todoId").asLong()));
+        data(postJson("/user", token, map("username", "purchase_delegate", "roleIds", List.of(2))));
+        int delegate = jdbcClient.sql("SELECT id FROM `user` WHERE username = ?").param("purchase_delegate").query(Integer.class).single();
+        var now = LocalDateTime.now(ZoneId.of("Asia/Shanghai"));
+        var delegation = data(postJson("/workflow/delegations", token, map("delegateUserId", delegate,
+                "startsAt", now.plusHours(1), "endsAt", now.plusHours(2))));
+        long id = delegation.path("id").asLong();
+        String api = "/workflow/delegations/" + id;
+        try {
+            var denied = data(postJson(api + "/forward", token, request));
+            assertEquals("DENIED", denied.get(0).path("status").asString());
+            purchase.hideInstance = true;
+            body(postJson(api + "/forward", token, request), 404);
+            assertEquals(0, jdbcClient.sql("SELECT COUNT(*) FROM wf_node_task WHERE delegationId = ?")
+                    .param(id).query(Integer.class).single());
+        } finally {
+            purchase.hideInstance = false;
+            data(postJson(api + "/cancel", token, null));
+        }
     }
 
     @Test
@@ -220,13 +251,23 @@ class WorkflowBusinessApiTest extends ApiTestBase {
         assertEquals(3, purchase.received.size());
     }
 
-    @Test
-    void recoversExpiredLeaseAndAllowsManualRetryAfterExhaustion() throws Exception {
+    String prepareLeaseOrders(String template) throws Exception {
         String token = loginAsAdmin();
         installRoles();
-        publish(token, "LEASE_ORDER");
+        publish(token, template);
         purchase.allowReceivers = false;
-        var started = data(postJson(ORDER.replace("PO-01", "PO-03"), token, map("requestKey", "lease", "templateCode", "LEASE_ORDER", "title", "Lease")));
+        return token;
+    }
+
+    JsonNode startLeaseOrder(String token, String template, String order) throws Exception {
+        return data(postJson(ORDER.replace("PO-01", order), token,
+                map("requestKey", "lease-" + order, "templateCode", template, "title", "Lease")));
+    }
+
+    @Test
+    void recoversExpiredLeaseAndAllowsManualRetryAfterExhaustion() throws Exception {
+        String token = prepareLeaseOrders("LEASE_ORDER");
+        var started = startLeaseOrder(token, "LEASE_ORDER", "PO-03");
         long event = delivery.eligible().getFirst();
         var abandoned = delivery.claim(event);
         assertNull(delivery.claim(event));
@@ -308,6 +349,7 @@ class WorkflowBusinessApiTest extends ApiTestBase {
         boolean fail;
         boolean allowReceivers = true;
         boolean allowStart = true;
+        boolean hideInstance;
         boolean limitTargets;
         boolean limitVisible;
         final List<Map<String, JsonNode>> submitted = new ArrayList<>();
@@ -327,8 +369,13 @@ class WorkflowBusinessApiTest extends ApiTestBase {
         }
 
         @Override
+        public boolean restrictInstanceRead() {
+            return hideInstance;
+        }
+
+        @Override
         public boolean mayRead(Source source, int viewer) {
-            return source.type().equals("PURCHASE_ORDER") && source.id().startsWith("PO-") && viewer == 1;
+            return !hideInstance && source.type().equals("PURCHASE_ORDER") && source.id().startsWith("PO-") && viewer == 1;
         }
 
         @Override

@@ -11,7 +11,7 @@
               <span>{{ t('参数分类') }}</span><span class="text-12 font-normal opacity-50">{{ t('{0} 个分类', groupTotal) }}</span>
             </div>
             <div class="toolbar">
-              <n-button v-if="can('ParamCreate')" type="primary" @click="groupEditor.open()">
+              <n-button v-if="can('ParamCreate')" type="primary" @click="createRecord(true)">
                 <i class="i-fe:plus mr-6" />{{ t('新建') }}
               </n-button>
               <n-button v-if="can('ParamSort')" secondary type="info" :disabled="groupLoading || !groupTotal || ordering" :loading="groupOrdering" @click="openGroupSort">
@@ -70,7 +70,7 @@
               </n-tooltip>
             </div>
             <div class="toolbar">
-              <n-button v-if="can('ParamCreate')" type="primary" :disabled="!selected || groupLoading" @click="itemEditor.open(selected)">
+              <n-button v-if="can('ParamCreate')" type="primary" :disabled="!selected || groupLoading" @click="createRecord(false)">
                 <i class="i-fe:plus mr-6" />{{ t('新建') }}
               </n-button>
               <n-button v-if="can('ParamSort')" secondary type="info" :disabled="!selected || !itemTotal || groupLoading || groupOrdering" :loading="ordering" @click="openSort">
@@ -182,6 +182,7 @@ const groupOrdering = ref(false)
 const visibleColumns = ref([])
 const groupRequests = latestRequest()
 const itemRequests = latestRequest()
+const recordRequests = latestRequest()
 const allFields = computed(() => fieldDefinitions(selected.value?.fieldConfig))
 
 const groupColumns = computed(() => [
@@ -351,6 +352,7 @@ function selectGroup(group, force = false) {
   selected.value = group
   if (!changed && !force)
     return
+  recordRequests.invalidate()
   itemRequests.invalidate()
   itemRows.value = []
   itemTotal.value = 0
@@ -412,22 +414,29 @@ async function loadItems(reset = false) {
     return loadItems()
   }
 }
+function createRecord(isGroup) {
+  recordRequests.invalidate()
+  if (isGroup)
+    groupEditor.value.open()
+  else
+    itemEditor.value.open(selected.value)
+}
 async function openRecord(row, isGroup, readonly) {
   const category = selected.value
   if (!isGroup && !category)
     return
-  try {
-    const { data } = isGroup
-      ? await api.group(row.id)
-      : await api.item(category.id, row.id)
-    if (readonly)
-      details.value.open(data, isGroup ? null : category)
-    else if (isGroup)
-      groupEditor.value.open(data)
-    else
-      itemEditor.value.open(category, data)
-  }
-  catch { /* Request client displays read errors. */ }
+  const result = await recordRequests.run(() => isGroup
+    ? api.group(row.id)
+    : api.item(category.id, row.id))
+  if (!result.current || result.error)
+    return
+  const { data } = result.data
+  if (readonly)
+    details.value.open(data, isGroup ? null : category)
+  else if (isGroup)
+    groupEditor.value.open(data)
+  else
+    itemEditor.value.open(category, data)
 }
 function removeRecord(row, isGroup) {
   const category = selected.value
@@ -523,6 +532,7 @@ watch(() => route.query.groupCode, (groupCode) => {
     focusWorkbenchDimensions()
 })
 onBeforeUnmount(() => {
+  recordRequests.invalidate()
   groupRequests.invalidate()
   itemRequests.invalidate()
 })

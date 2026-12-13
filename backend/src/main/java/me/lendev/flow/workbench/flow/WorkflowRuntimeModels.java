@@ -127,7 +127,8 @@ final class WorkflowRuntimeModels {
      */
     record History(long id, String type, String nodeKey, String targetNodeKey, Integer actorUserId, String actorName,
                    String identity, String reason, String opinion, LocalDateTime createdAt,
-                   Map<String, JsonNode> attachments, Map<String, String> attachmentNames, String stepTitle, String roleName) {
+                   Map<String, JsonNode> attachments, Map<String, String> attachmentNames, String stepTitle,
+                   String roleName) {
 
     }
 

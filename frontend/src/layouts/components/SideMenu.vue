@@ -6,7 +6,7 @@
     :indent="18"
     :collapsed-icon-size="22"
     :collapsed-width="64"
-    :collapsed="appStore.collapsed"
+    :collapsed="!expanded && appStore.collapsed"
     :options="permissionStore.menus"
     :value="activeKey"
     @update:value="handleMenuSelect"
@@ -14,11 +14,12 @@
 </template>
 
 <script setup>
-import { t } from '@/i18n'
+import { useNavigation } from '@/layouts/navigation/navigation'
 import { useAppStore, usePermissionStore } from '@/store'
-import { externalNavigationTarget, internalNavigationPath } from '@/utils/navigationTarget'
 
-const router = useRouter()
+defineProps({ expanded: Boolean })
+const emit = defineEmits(['navigate'])
+const nav = useNavigation()
 const route = useRoute()
 const appStore = useAppStore()
 const permissionStore = usePermissionStore()
@@ -31,29 +32,9 @@ watch(route, async () => {
   menu.value?.showOption()
 })
 
-function handleMenuSelect(key, item) {
-  const target = externalNavigationTarget(item.originPath)
-  const path = internalNavigationPath(item.path)
-  if (target) {
-    const openExternally = () => {
-      window.open(target.url, '_blank', 'noopener,noreferrer')
-    }
-    if (target.kind === 'contact' || !path) {
-      openExternally()
-      return
-    }
-    $dialog.confirm({
-      type: 'info',
-      title: t('请选择打开方式'),
-      positiveText: t('外链打开'),
-      negativeText: t('在本站内嵌打开'),
-      confirm: openExternally,
-      cancel: () => router.push(path),
-    })
-  }
-  else if (path) {
-    router.push(path)
-  }
+function handleMenuSelect(key) {
+  emit('navigate')
+  void nav.navigate(key)
 }
 </script>
 

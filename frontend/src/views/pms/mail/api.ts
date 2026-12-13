@@ -1,4 +1,4 @@
-import { request } from '@/utils'
+import { inlineRead, request } from '@/utils'
 
 export type Provider = 'IMAP_SMTP' | 'GRAPH'
 export type Tls = 'SSL' | 'STARTTLS'
@@ -159,7 +159,7 @@ const templates = '/mail/templates'
 const logs = '/mail/logs'
 
 async function page<T>(path: string, params: object) {
-  const response = await request.get<unknown, Response<{ records: T[], total: number }>>(path, { params })
+  const response = await request.get<unknown, Response<{ records: T[], total: number }>>(path, { ...inlineRead, params })
   const { records, total } = response.data
   return {
     ...response,
@@ -179,7 +179,7 @@ function listParams(params: ListFilters & Pagination) {
 
 export default {
   accounts: (params: ListFilters & Pagination) => page<MailAccount>(accounts, listParams(params)),
-  accountOptions: (): Promise<Response<MailOption[]>> => request.get(`${accounts}/options`),
+  accountOptions: (): Promise<Response<MailOption[]>> => request.get(`${accounts}/options`, inlineRead),
   createAccount: (data: AccountWrite) => request.post(accounts, data),
   updateAccount: (id: number, data: AccountWrite) => request.put(`${accounts}/${id}`, data),
   templates: (params: ListFilters & Pagination) => page<MailTemplate>(templates, listParams(params)),
@@ -194,6 +194,6 @@ export default {
     return request.post('/mail/send', data, options)
   },
   logs: (params: LogQuery) => page<MailLog>(logs, params),
-  logOptions: (): Promise<Response<LogOptions>> => request.get(`${logs}/options`),
+  logOptions: (): Promise<Response<LogOptions>> => request.get(`${logs}/options`, inlineRead),
   log: (id: number, signal: AbortSignal): Promise<Response<MailLogDetails>> => request.get(`${logs}/${id}`, { signal }),
 }

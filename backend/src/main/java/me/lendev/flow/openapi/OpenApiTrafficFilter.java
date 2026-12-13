@@ -69,7 +69,7 @@ class OpenApiTrafficFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
-        var call = new OpenApiCalls.Context(requestId, sourceIp);
+        var call = calls.start(requestId, sourceIp);
         request.setAttribute(CALL, call);
         try {
             chain.doFilter(request, response);

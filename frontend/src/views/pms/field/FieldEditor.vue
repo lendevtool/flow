@@ -16,6 +16,7 @@
       :closable="!saving"
       @close="close"
     >
+      <EditConflict v-if="conflict" :loading="saving" @reload="reload(readLatest)" />
       <n-form
         label-placement="left"
         label-align="left"
@@ -27,7 +28,12 @@
             <n-input v-model:value="form.code" :maxlength="64" :disabled="!!initial" placeholder="contract_amount" />
           </n-form-item>
           <n-form-item :label="t('字段类型')" required>
-            <n-select :value="form.dataType" :options="typeOptions" @update:value="selectType" />
+            <div class="w-full">
+              <n-select :value="form.dataType" :options="typeOptions" @update:value="selectType" />
+              <n-text depth="3">
+                {{ t('切换类型会切换规则和默认值，保存前可切回查看原输入。') }}
+              </n-text>
+            </div>
           </n-form-item>
           <n-form-item :label="t('中文名称')" required>
             <n-input v-model:value="form.name" :maxlength="100" />
@@ -210,7 +216,7 @@
           <n-button :disabled="saving" @click="close">
             {{ t(readonly ? '关闭' : '取消') }}
           </n-button>
-          <n-button v-if="!readonly" type="primary" :loading="saving" :disabled="!canSave" @click="save">
+          <n-button v-if="!readonly" type="primary" :loading="saving" :disabled="!canSave || conflict" @click="save(write)">
             {{ t('保存') }}
           </n-button>
         </n-space>
@@ -220,16 +226,18 @@
 </template>
 
 <script setup lang="ts">
-import type { Dictionary, FieldDefinition, Metadata, Option } from './api'
+import type { Dictionary, FieldDefinition, FieldEditSnapshot, Metadata, Option } from './api'
 import { useDebounceFn } from '@vueuse/core'
 import { NCard, NDrawer, NDrawerContent, NModal } from 'naive-ui'
 import { computed, ref, watch } from 'vue'
+import EditConflict from '@/components/common/EditConflict.vue'
+import { useEditRevision } from '@/composables/useEditRevision'
 import { t } from '@/i18n'
 import { displayName } from '@/i18n/names'
 import api from './api'
-import { changeFieldType, isDataType, isEnum, newField, pickerDateTime, selectedCharacters, setCharacters } from './model'
+import { changeFieldType, fieldRules, isDataType, isEnum, newField, pickerDateTime, selectedCharacters, setCharacters } from './model'
 
-const props = defineProps<{ initial: FieldDefinition | null, readonly: boolean, metadata: Metadata }>()
+const props = defineProps<{ initial: FieldDefinition | FieldEditSnapshot | null, readonly: boolean, metadata: Metadata }>()
 const emit = defineEmits<{ close: [], saved: [] }>()
 const title = computed(() => t(props.readonly
   ? '字段详情'
@@ -239,21 +247,47 @@ const title = computed(() => t(props.readonly
 const modalProps = { 'role': 'dialog', 'aria-modal': true }
 const drawerProps = { placement: 'right', width: 'min(880px, 100vw)' } as const
 const firstType = props.metadata.types.find(option => option.enable && isDataType(option.code))?.code ?? ''
-const form = ref(props.initial
-  ? { ...props.initial.config }
-  : newField(isDataType(firstType)
-      ? firstType
-      : 'TEXT'))
+const rulesByType = new Map<string, ReturnType<typeof fieldRules>>()
+const form = ref(initialForm(props.initial))
+const revision = ref(props.initial && 'editRevision' in props.initial
+  ? props.initial.editRevision
+  : null)
+const { saving, conflict, save, reload } = useEditRevision()
 
 const timeFormat = 'yyyy-MM-dd\'T\'HH:mm:ss.SSS'
-if (form.value.dataType === 'DATETIME') {
-  form.value.dateTimeMin = pickerDateTime(form.value.dateTimeMin)
-  form.value.dateTimeMax = pickerDateTime(form.value.dateTimeMax)
-  if (typeof form.value.defaultValue === 'string')
-    form.value.defaultValue = pickerDateTime(form.value.defaultValue)
+
+function initialForm(row: FieldDefinition | FieldEditSnapshot | null) {
+  if (!row) {
+    return newField(isDataType(firstType)
+      ? firstType
+      : 'TEXT')
+  }
+  const config = { ...row.config }
+  if (config.dataType === 'DATETIME') {
+    config.dateTimeMin = pickerDateTime(config.dateTimeMin)
+    config.dateTimeMax = pickerDateTime(config.dateTimeMax)
+    if (typeof config.defaultValue === 'string')
+      config.defaultValue = pickerDateTime(config.defaultValue)
+  }
+  return config
 }
 
-const saving = ref(false)
+async function readLatest() {
+  if (!props.initial)
+    return
+  const { data } = await api.edit(props.initial.id)
+  const previous = form.value
+  rulesByType.clear()
+  form.value = initialForm(data)
+  revision.value = data.editRevision
+  // 类型和字典未切换时，原有监听器不会触发，仍需刷新可选项。
+  if (isEnum(previous.dataType) && isEnum(form.value.dataType)) {
+    void loadGroups()
+    if (previous.paramGroupId === form.value.paramGroupId)
+      void loadValues(form.value.paramGroupId)
+  }
+}
+
 const dictionaries = ref<Dictionary[]>([])
 const values = ref<Option[]>([])
 const loadingGroups = ref(false)
@@ -322,8 +356,10 @@ const canSave = computed(() => /^[a-z][a-z0-9_]{0,63}$/.test(form.value.code)
   && (!isEnum(form.value.dataType) || form.value.paramGroupId !== null))
 
 function selectType(type: string) {
-  if (isDataType(type))
-    form.value = changeFieldType(form.value, type)
+  if (isDataType(type) && type !== form.value.dataType) {
+    rulesByType.set(form.value.dataType, fieldRules(form.value))
+    form.value = Object.assign(changeFieldType(form.value, type), rulesByType.get(type))
+  }
 }
 
 function toggleCharacterLimit(enabled: boolean) {
@@ -409,28 +445,23 @@ function close() {
     emit('close')
 }
 
-async function save() {
-  if (saving.value || !canSave.value)
+async function write() {
+  if (props.readonly || !canSave.value)
     return
-  saving.value = true
-  try {
-    const data = {
-      ...form.value,
-      name: form.value.name.trim(),
-      nameEn: form.value.nameEn.trim(),
-    }
-    if (props.initial)
-      await api.update(props.initial.id, data)
-    else
-      await api.create(data)
-    emit('saved')
+  const data = {
+    ...form.value,
+    name: form.value.name.trim(),
+    nameEn: form.value.nameEn.trim(),
   }
-  catch {
-    // 统一请求处理器展示服务端错误，保留已输入的配置。
+  if (props.initial) {
+    if (revision.value === null)
+      return
+    await api.update(props.initial.id, data, revision.value)
   }
-  finally {
-    saving.value = false
+  else {
+    await api.create(data)
   }
+  emit('saved')
 }
 </script>
 

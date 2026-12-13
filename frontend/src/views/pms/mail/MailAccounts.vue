@@ -2,13 +2,14 @@
   <div class="h-full flex flex-col">
     <n-alert v-if="listFailed" type="error" class="mb-12 shrink-0">
       {{ t('加载失败') }}
-      <n-button text @click="table?.handleSearch()">
+      <n-button text @click="table?.retry()">
         {{ t('重试') }}
       </n-button>
     </n-alert>
     <MeCrud
       ref="table"
       v-model:query-items="filters"
+      failure-mode="external"
       :columns="columns"
       :get-data="api.accounts"
       :page-size="20"
@@ -105,7 +106,7 @@ function open(row: MailAccount | null = null) {
 function saved() {
   editor.value = null
   window.$message.success(t('操作成功'))
-  void table.value?.handleSearch(true)
+  void table.value?.refresh()
 }
 
 onMounted(() => table.value?.handleSearch())

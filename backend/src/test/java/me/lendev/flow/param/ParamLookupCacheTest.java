@@ -124,6 +124,25 @@ class ParamLookupCacheTest {
     }
 
     @Test
+    void invalidJsonFallsBackOnceAndDoesNotHideLoaderOrRefreshFailures() {
+        storage.put("flow:param:lookup:v2:0:123:7", "{");
+        var loads = new AtomicInteger();
+        var group = group(7);
+        assertEquals(json.readTree("[1]"), cache.get(group, () -> {
+            loads.incrementAndGet();
+            return json.readTree("[1]");
+        }));
+        var failure = new IllegalStateException("loader");
+        assertSame(failure, assertThrows(IllegalStateException.class, () -> cache.get(group, () -> {
+            loads.incrementAndGet();
+            throw failure;
+        })));
+        assertEquals(2, loads.get());
+        doThrow(new DataAccessResourceFailureException("offline")).when(values).increment(anyString());
+        assertThrows(DataAccessResourceFailureException.class, cache::refresh);
+    }
+
+    @Test
     void refreshChangesTheCacheNamespace() {
         cache.get(group(0), () -> json.readTree("[1]"));
         cache.refresh();

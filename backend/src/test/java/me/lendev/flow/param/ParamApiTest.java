@@ -12,6 +12,25 @@ import tools.jackson.databind.JsonNode;
 class ParamApiTest extends ApiTestBase {
 
     @org.springframework.beans.factory.annotation.Autowired
+    private ParamService parameters;
+
+    @Test
+    void employeeViewsKeepTheOriginalJsonAndExplicitNullClearsEnglishName() throws Exception {
+        String token = loginAsAdmin();
+        var input = map("code", "view_contract", "name", "参数", "nameEn", "Options");
+        var group = data(postJson("/param/groups", token, input));
+        long id = group.get("id").asLong();
+        assertEquals(objectMapper.readTree(writeJson(parameters.group(id))), group);
+        var entry = item(token, id, "test", "value9", "九", "extra", map("color", "red"));
+        assertEquals(objectMapper.readTree(writeJson(parameters.item(id, entry.get("id").asLong()))), entry);
+        input.remove("nameEn");
+        String path = "/param/groups/" + id;
+        assertEquals("Options", data(patchJson(path, token, input)).get("nameEn").asString());
+        input.put("nameEn", null);
+        assertTrue(data(patchJson(path, token, input)).get("nameEn").isNull());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Test
@@ -77,6 +96,9 @@ class ParamApiTest extends ApiTestBase {
         assertEquals(1, updated.get("createdBy").asInt());
         assertEquals(1, updated.get("updatedBy").asInt());
         assertEquals("首页", updated.get("name").asString());
+        assertEquals(1L, updated.get("editRevision").asLong());
+        body(patchJson("/param/groups/" + id + "?expectedRevision=", token,
+                map("code", "app_page", "name", "不应保存")), 400);
         assertEquals(1, data(getJson("/param/groups", token, "keyword", "app_page")).get("total").asInt());
         body(deleteJson("/param/groups/" + id, token), 400);
         data(deleteJson("/param/groups/" + id + "/items/" + entry.get("id").asLong(), token));

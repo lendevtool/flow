@@ -5,7 +5,7 @@ export const EXCLUDE_TAB = ['/404', '/403', '/login']
 
 export function createTabGuard(router) {
   router.afterEach((to, _from, failure) => {
-    if (failure && to.meta.businessCalendarQuery === true)
+    if (failure)
       return
     if (EXCLUDE_TAB.includes(to.path))
       return
@@ -14,16 +14,16 @@ export function createTabGuard(router) {
     const title = to.meta?.title
     const icon = to.meta?.icon
     const keepAlive = to.meta?.keepAlive
-    const key = to.meta.businessCalendarQuery === true
-      ? routeTabKey(router, to)
-      : undefined
+    const key = routeTabKey(router, to)
     tabStore.addTab({
       name,
       path,
       title,
       icon,
       keepAlive,
-      key,
+      key: key === path
+        ? undefined
+        : key,
     })
   })
 }

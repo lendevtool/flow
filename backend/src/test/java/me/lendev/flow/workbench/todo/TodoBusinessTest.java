@@ -27,7 +27,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:todo_business;MODE=MySQL;DATABASE_TO_LOWER=TRUE")
 @Import(JdbcFixtureConfiguration.class)
@@ -46,6 +49,33 @@ class TodoBusinessTest {
     private JdbcTemplate jdbc;
     @Autowired
     private JdbcClient jdbcClient;
+    @Autowired
+    private PlatformTransactionManager transactions;
+
+    @Test
+    void aggregateEntrypointsRejectMissingParentTransactions() {
+        var input = request("no-parent");
+        assertThrows(IllegalTransactionStateException.class,
+                () -> todos.createSeriesOccurrence(null, 1, "owner", input, null));
+        assertThrows(IllegalTransactionStateException.class,
+                () -> todos.createFlowNode(1, "activation", 1, "owner", input));
+        assertThrows(IllegalTransactionStateException.class, () -> todos.readFlowNode(1, "activation", 1));
+        assertThrows(IllegalTransactionStateException.class, () -> todos.closeFlowNode(1, "activation", 1, null, 1, ""));
+        assertThrows(IllegalTransactionStateException.class, () -> todos.assignFlowNode(1, "activation", 1, 1));
+    }
+
+    @Test
+    void rollingBackFlowRemovesNodeAndSource() {
+        String key = "rollback-node";
+        String count = "SELECT COUNT(*) FROM wb_todo WHERE requestKey=? AND businessId=?";
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            var node = todos.createFlowNode(123, key, 1, "owner", request(key));
+            assertEquals(node.id(), todos.readFlowNode(123, key, node.id()).id());
+            assertEquals(1, jdbc.queryForObject(count, Integer.class, key, "123"));
+            status.setRollbackOnly();
+        });
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM wb_todo WHERE requestKey=?", Integer.class, key));
+    }
 
     @Test
     void backgroundBusinessCreatesOneAuditedTodoAcrossRetries() {

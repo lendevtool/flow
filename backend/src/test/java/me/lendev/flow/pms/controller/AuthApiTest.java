@@ -134,8 +134,10 @@ class AuthApiTest extends ApiTestBase {
     @Test
     void switchToUnknownRole() throws Exception {
         String token = loginAsAdmin();
+        data(postJson("/auth/current-role/switch/ROLE_QA", token, Map.of()));
         var response = body(postJson("/auth/current-role/switch/NOT_EXISTS", token, Map.of()));
         assertEquals(11005, response.get("code").asInt());
+        assertEquals("ROLE_QA", data(getJson("/user/detail", token)).path("currentRole").path("code").asString());
     }
 
     @Test

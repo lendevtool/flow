@@ -11,6 +11,15 @@ import org.junit.jupiter.api.Test;
 class DocGenerationModelsTest {
 
     @Test
+    void inputExpiresExactlyAtCutoffEvenBeforePhysicalCleanup() {
+        var cutoff = java.time.LocalDateTime.of(2026, 12, 1, 0, 0);
+        assertThat(DocumentGenerationService.hasInput(true, null, cutoff)).isTrue();
+        assertThat(DocumentGenerationService.hasInput(true, cutoff.plusNanos(1), cutoff)).isTrue();
+        assertThat(DocumentGenerationService.hasInput(true, cutoff, cutoff)).isFalse();
+        assertThat(DocumentGenerationService.hasInput(false, cutoff.plusDays(1), cutoff)).isFalse();
+    }
+
+    @Test
     void seedTemplateOwnsItsBytesAndComparesTheirContents() {
         byte[] source = {1, 2};
         var seed = new SeedTemplate("fixture", "测试模板", null, source, null, null, null);

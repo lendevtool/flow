@@ -52,10 +52,10 @@
       @open-item="todo => selected = todo.id"
     />
 
-    <n-modal :show="!!day" preset="card" :title="day ?? ''" class="max-w-95vw w-520" @update:show="show => !show && (day = null)">
+    <n-modal :show="!!day" :close-on-esc="selected === null" :trap-focus="selected === null" preset="card" :title="day ?? ''" class="max-w-95vw w-520" @update:show="show => !show && (day = null)">
       <n-list v-if="dayTodos.length">
         <n-list-item v-for="todo in dayTodos.slice((dayPage - 1) * 10, dayPage * 10)" :key="todo.id">
-          <n-button text type="primary" class="max-w-full" @click="openDayTodo(todo.id)">
+          <n-button text type="primary" class="max-w-full" @click="openDayTodo(todo.id, $event)">
             <n-ellipsis class="max-w-full">
               {{ todo.title }}
             </n-ellipsis>
@@ -76,7 +76,7 @@
       </n-space>
     </n-modal>
 
-    <TodoDrawer v-if="selected !== null" :id="selected" :key="selected" ref="drawer" :public-dimensions="publicDimensions" :personal-dimensions="personalDimensions" @close="selected = null" @edit="todo => editor = { todo }" @changed="loadCalendar" />
+    <TodoDrawer v-if="selected !== null" :id="selected" :key="selected" ref="drawer" :public-dimensions="publicDimensions" :personal-dimensions="personalDimensions" @close="closeTodo" @edit="todo => editor = { todo }" @changed="loadCalendar" />
     <TodoForm v-if="editor" :todo="editor.todo" :date="editor.date" :public-dimensions="publicDimensions" :personal-dimensions="personalDimensions" @close="editor = null" @saved="saved" @conflict="drawer?.refresh()" />
   </CommonPage>
 </template>
@@ -84,8 +84,8 @@
 <script setup lang="ts">
 import type { CalendarTodo, Origin, Todo, TodoQuery } from '../api'
 import type { DimensionFilter, Period } from '../model'
-import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { t } from '@/i18n'
 import api from '../api'
 import { calendarDays, calendarPlacement, formatBusinessToday, originLabels, scopeLabels, statusLabels } from '../model'
@@ -103,8 +103,12 @@ const router = useRouter()
 const { publicRequest, personalRequest, reload } = useDimensionMetadata()
 const publicDimensions = publicRequest.data
 const personalDimensions = personalRequest.data
-const today = formatBusinessToday()
-const cursor = ref(today)
+const route = useRoute()
+const cursor = ref(formatBusinessToday())
+watch(() => route.query.date, (date) => {
+  if (route.name === 'WorkbenchTodoCalendar' && date === formatBusinessToday())
+    cursor.value = date
+}, { immediate: true })
 const period = ref<Period>('week')
 const scope = ref<'mine' | 'created'>('mine')
 const origin = ref<Origin | null>(null)
@@ -165,10 +169,23 @@ function pickDate(value: string) {
     openDay(value)
 }
 
-function openDayTodo(id: number) {
-  day.value = null
+let returnFocus: HTMLElement | undefined
+function openDayTodo(id: number, event: MouseEvent) {
+  if (event.currentTarget instanceof HTMLElement)
+    returnFocus = event.currentTarget
   selected.value = id
 }
+
+async function closeTodo() {
+  selected.value = null
+  await nextTick()
+  returnFocus?.focus()
+  returnFocus = undefined
+}
+
+watch(dayTodos, (items) => {
+  dayPage.value = Math.min(dayPage.value, Math.max(1, Math.ceil(items.length / 10)))
+})
 
 function createForDay() {
   if (day.value) {

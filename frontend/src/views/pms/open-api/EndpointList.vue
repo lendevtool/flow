@@ -2,13 +2,14 @@
   <div class="h-full flex flex-col">
     <n-alert v-if="failed" type="error" class="mb-12 shrink-0">
       {{ t('加载失败') }}
-      <n-button text @click="reload">
+      <n-button text @click="table?.retry()">
         {{ t('重试') }}
       </n-button>
     </n-alert>
     <MeCrud
       ref="table"
       v-model:query-items="filters"
+      failure-mode="external"
       :columns="columns"
       :page-size="20"
       :scroll-x="1280"
@@ -177,7 +178,7 @@ function loadEndpoints({ keyword, moduleCode, status, ...page }: Filters & PageQ
 }
 
 function reload() {
-  return table.value?.handleSearch(true)
+  return table.value?.refresh()
 }
 
 function endpointImported(endpoint: Endpoint) {

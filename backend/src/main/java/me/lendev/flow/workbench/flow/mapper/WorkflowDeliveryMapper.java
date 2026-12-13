@@ -24,17 +24,20 @@ public interface WorkflowDeliveryMapper extends BaseMapper<WorkflowDelivery> {
      * @return 满足条件的事件 ID 列表，按事件 ID 升序；无候选时为空列表
      */
     @Select("""
-            SELECT d.eventId
-            FROM wf_business_delivery d JOIN wf_flow_event e ON e.id = d.eventId
-            WHERE ((d.status = 'PENDING' AND d.nextAttemptAt <= #{now})
-                   OR (d.status = 'PROCESSING' AND d.leaseExpiresAt <= #{now}))
-              AND NOT EXISTS (
-                  SELECT 1 FROM wf_flow_event previous
-                  JOIN wf_business_delivery pending ON pending.eventId = previous.id
-                  WHERE previous.flowInstanceId = e.flowInstanceId
-                    AND previous.id < e.id AND pending.status <> 'DELIVERED'
-              )
-            ORDER BY d.eventId LIMIT #{limit}
-            """)
+        SELECT d.eventId
+        FROM wf_business_delivery d
+        JOIN wf_flow_event e ON e.id = d.eventId
+        WHERE ((d.status = 'PENDING' AND d.nextAttemptAt <= #{now}) OR (d.status = 'PROCESSING' AND d.leaseExpiresAt <= #{now}))
+            AND NOT EXISTS(
+            SELECT 1
+            FROM wf_flow_event previous
+            JOIN wf_business_delivery pending ON pending.eventId = previous.id
+            WHERE previous.flowInstanceId = e.flowInstanceId
+                AND previous.id < e.id
+                AND pending.status <> 'DELIVERED'
+        )
+        ORDER BY d.eventId
+        LIMIT #{limit}
+        """)
     List<Long> eligible(@Param("now") LocalDateTime now, @Param("limit") int limit);
 }

@@ -52,7 +52,14 @@ class WorkflowRuns {
      * @throws TodoNotFoundException 实例不存在或当前人不可见
      */
     WorkflowRun visible(long id, int actor, boolean lock) {
-        var flow = load(id, lock);
+        return visible(repository.find(id, lock).orElseThrow(TodoNotFoundException::new), actor);
+    }
+
+    /**
+     * 基于调用方已读取的实例行加载运行态，复用单实例入口的全部可见性校验。
+     */
+    WorkflowRun visible(FlowInstance row, int actor) {
+        var flow = load(row);
         if (!flow.visible(actor, manager()) || !modules.mayReadInstance(flow, actor)) {
             throw new TodoNotFoundException();
         }
@@ -63,7 +70,10 @@ class WorkflowRuns {
      * 加载实例、定义快照、节点轮次与任务，不校验可见性。
      */
     WorkflowRun load(long id, boolean lock) {
-        var row = repository.find(id, lock).orElseThrow(TodoNotFoundException::new);
+        return load(repository.find(id, lock).orElseThrow(TodoNotFoundException::new));
+    }
+
+    private WorkflowRun load(FlowInstance row) {
         var definition = definitions.find(row.getDefinitionId(), false).orElseThrow(TodoNotFoundException::new);
         return load(row, definition);
     }

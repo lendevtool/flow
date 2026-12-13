@@ -227,11 +227,11 @@ class DocumentMutations {
      * 清理指定业务范围中未被锁定的生成文件版本，后台按原存储清理队列删除字节。
      */
     @Transactional(rollbackFor = Exception.class)
-    public void discardGenerationVersion(BusinessRecord owner, long documentId, long versionId, int actor) {
+    public boolean discardGenerationVersion(BusinessRecord owner, long documentId, long versionId, int actor) {
         var candidate = repository.get(documentId, true);
-        if (candidate == null || candidate.getDeletedAt() != null) return;
+        if (candidate == null || candidate.getDeletedAt() != null) return false;
         var document = DocumentAccess.requireScope(candidate, owner, actor);
-        if (Objects.equals(document.getBusinessVersionId(), versionId)) return;
+        if (Objects.equals(document.getBusinessVersionId(), versionId)) return false;
         var version = repository.version(documentId, versionId);
         if (version != null && READY.name().equals(version.getStatus())) {
             var time = now();
@@ -240,7 +240,9 @@ class DocumentMutations {
                     && !repository.hasUploadInProgress(documentId)) {
                 repository.markDeleted(documentId, actor, time);
             }
+            return true;
         }
+        return false;
     }
 
     /**

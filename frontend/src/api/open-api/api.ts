@@ -1,5 +1,5 @@
 import type { AxiosResponse } from 'axios'
-import { request } from '@/utils'
+import { inlineRead, request } from '@/utils'
 
 interface Response<T> {
   data: T
@@ -183,10 +183,10 @@ const docsDownload = { responseType: 'blob' as const, keepAttachmentResponse: tr
 const secretWrite = { needTip: false, headers: {} }
 const secretPath = (id: number, version: number) => `${appPath(id)}/secrets/${version}`
 
-// MeCrud 会记录请求失败，重新抛出无 Axios 请求配置的错误。
+// 仅向列表传递可展示的失败状态。
 async function page<T>(url: string, params: PageQuery, signal?: AbortSignal): Promise<Response<Page<T>>> {
   try {
-    return await request.get(url, { params, signal })
+    return await request.get(url, { ...inlineRead, params, signal })
   }
   catch {
     throw new Error('Open API page request failed')

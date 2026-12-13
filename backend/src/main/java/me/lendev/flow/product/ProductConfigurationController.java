@@ -77,8 +77,8 @@ class ProductConfigurationController {
      * @param id      配置修订 ID（路径参数）
      * @param request 完整的新配置内容（请求体），编码须与创建时一致，并携带期望的数据版本
      * @return 保存后的配置草稿
-     * @throws TodoNotFoundException 配置修订不存在，返回 404
-     * @throws TodoConflictException 状态不是草稿或数据版本不符，返回 409
+     * @throws TodoNotFoundException                               配置修订不存在，返回 404
+     * @throws TodoConflictException                               状态不是草稿或数据版本不符，返回 409
      * @throws me.lendev.flow.common.exception.BadRequestException 配置编码被修改，返回 400
      */
     @PatchMapping("/{id}")
@@ -93,8 +93,8 @@ class ProductConfigurationController {
      * @param id      配置修订 ID（路径参数）
      * @param version 期望的数据版本（请求体）
      * @return 发布后的配置，运维节点附带流程模板 ID 和修订号
-     * @throws TodoNotFoundException 配置修订不存在，返回 404
-     * @throws TodoConflictException 状态不是草稿或数据版本不符，返回 409
+     * @throws TodoNotFoundException                               配置修订不存在，返回 404
+     * @throws TodoConflictException                               状态不是草稿或数据版本不符，返回 409
      * @throws me.lendev.flow.common.exception.BadRequestException 配置未通过发布校验，返回 400
      */
     @PostMapping("/{id}/publish")

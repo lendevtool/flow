@@ -1,7 +1,7 @@
 import type { AxiosRequestConfig } from 'axios'
 import type { FieldDefinition, Option } from '@/views/pms/field/api'
 import type { Instance } from '@/views/workbench/workflow/api'
-import { request } from '@/utils'
+import { inlineRead, request } from '@/utils'
 
 export type WorkflowStatus = 'DRAFT' | 'PUBLISHED' | 'RETIRED'
 export type HandlingMode = 'PRIMARY' | 'BROADCAST' | 'ALL' | 'MULTI_ALL'
@@ -76,6 +76,7 @@ const base = '/workflow/definitions'
 
 export const workflowDefinitions = {
   list: (query: WorkflowTemplateFilters & { pageNo: number, pageSize: number }): Promise<Response<Page<WorkflowDefinition>>> => request.get(base, {
+    ...inlineRead,
     params: {
       ...query,
       keyword: query.keyword?.trim(),

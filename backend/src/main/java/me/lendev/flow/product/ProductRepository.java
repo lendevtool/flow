@@ -9,9 +9,13 @@ import static me.lendev.flow.product.entity.table.ProductSkuRowTableDef.PRODUCT_
 
 import com.mybatisflex.core.query.QueryWrapper;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
+import me.lendev.flow.common.mybatis.QueryBatches;
 import me.lendev.flow.common.response.Page;
 import me.lendev.flow.product.entity.ProductDefinitionRow;
 import me.lendev.flow.product.entity.ProductOperationRow;
@@ -73,7 +77,10 @@ class ProductRepository {
      * @return 商品分页数据
      */
     Page<ProductRow> products(int page, int size) {
-        var query = QueryWrapper.create().orderBy(PRODUCT_ROW.UPDATED_AT.desc(), PRODUCT_ROW.ID.desc());
+        var query = QueryWrapper.create().select(PRODUCT_ROW.ID, PRODUCT_ROW.CODE, PRODUCT_ROW.NAME,
+                        PRODUCT_ROW.CATEGORY_CODE, PRODUCT_ROW.BRAND, PRODUCT_ROW.UNIT, PRODUCT_ROW.STATUS,
+                        PRODUCT_ROW.UPDATED_AT, PRODUCT_ROW.LIFECYCLE_DEFINITION_ID, PRODUCT_ROW.LAUNCH_FLOW_INSTANCE_ID)
+                .orderBy(PRODUCT_ROW.UPDATED_AT.desc(), PRODUCT_ROW.ID.desc());
         return Page.convert(products.paginate(page, size, query));
     }
 
@@ -86,6 +93,38 @@ class ProductRepository {
      */
     ProductDefinitionRow definition(long id, boolean lock) {
         return definitions.selectOneByQuery(lock(QueryWrapper.create().where(PRODUCT_DEFINITION_ROW.ID.eq(id)), lock));
+    }
+
+    /**
+     * 批量定位商品和运维单实际绑定的配置修订，不跟随最新发布版本。
+     */
+    List<ProductDefinitionRow> definitions(Collection<Long> ids) {
+        return QueryBatches.byId(ids, batch -> definitions.selectListByQuery(QueryWrapper.create()
+                .where(PRODUCT_DEFINITION_ROW.ID.in(batch))));
+    }
+
+    List<ProductOperationRow> pendingByProducts(List<Long> ids) {
+        return QueryBatches.byId(ids, batch -> operations.selectListByQuery(operationSummary()
+                .where(PRODUCT_OPERATION_ROW.PRODUCT_ID.in(batch)).and(PRODUCT_OPERATION_ROW.STATUS.eq(WAITING))
+                .orderBy(PRODUCT_OPERATION_ROW.ID.desc())));
+    }
+
+    /**
+     * 首发来源必须存在对应商品。
+     */
+    boolean productsExist(List<Long> ids) {
+        return QueryBatches.byId(ids, batch -> products.selectObjectListByQueryAs(QueryWrapper.create()
+                .select(PRODUCT_ROW.ID).where(PRODUCT_ROW.ID.in(batch)), Long.class)).size() == ids.size();
+    }
+
+    /**
+     * 运维来源必须同时存在申请和所属商品。
+     */
+    boolean operationsExist(List<Long> ids) {
+        return QueryBatches.byId(ids, batch -> operations.selectObjectListByQueryAs(QueryWrapper.create()
+                .select(PRODUCT_OPERATION_ROW.ID).from(PRODUCT_OPERATION_ROW)
+                .innerJoin(PRODUCT_ROW).on(PRODUCT_ROW.ID.eq(PRODUCT_OPERATION_ROW.PRODUCT_ID))
+                .where(PRODUCT_OPERATION_ROW.ID.in(batch)), Long.class)).size() == ids.size();
     }
 
     /**
@@ -182,7 +221,18 @@ class ProductRepository {
      * @return 申请分页数据
      */
     Page<ProductOperationRow> operations(long product, int page, int size) {
-        return Page.convert(operations.paginate(page, size, operationQuery(product)));
+        var query = operationSummary().where(PRODUCT_OPERATION_ROW.PRODUCT_ID.eq(product)).orderBy(PRODUCT_OPERATION_ROW.ID.desc());
+        return Page.convert(operations.paginate(page, size, query));
+    }
+
+    /**
+     * 列表不需要申请表单、审批结果正文和幂等参数。
+     */
+    private static QueryWrapper operationSummary() {
+        return QueryWrapper.create().select(PRODUCT_OPERATION_ROW.ID, PRODUCT_OPERATION_ROW.PRODUCT_ID,
+                PRODUCT_OPERATION_ROW.LIFECYCLE_DEFINITION_ID, PRODUCT_OPERATION_ROW.FLOW_INSTANCE_ID,
+                PRODUCT_OPERATION_ROW.ACTION_CODE, PRODUCT_OPERATION_ROW.ACTION_KIND, PRODUCT_OPERATION_ROW.STATUS,
+                PRODUCT_OPERATION_ROW.REASON, PRODUCT_OPERATION_ROW.SKU_ID, PRODUCT_OPERATION_ROW.CREATED_AT);
     }
 
     private static QueryWrapper operationQuery(long product) {
@@ -224,13 +274,13 @@ class ProductRepository {
     }
 
     /**
-     * 查询指定 SKU 当前生效（未设置失效时间）的全部价格。
-     *
-     * @param sku SKU ID
-     * @return 生效价格列表，按 ID 升序
+     * 批量读取当前价格，每个 SKU 内保持价格主键升序。写侧仍按币种和类型加锁。
      */
-    List<ProductPriceRow> currentPrices(long sku) {
-        return prices.selectListByQuery(currentPricesQuery(sku).orderBy(PRODUCT_PRICE_ROW.ID.asc()));
+    Map<Long, List<ProductPriceRow>> currentPricesBySkuIds(List<Long> ids) {
+        return QueryBatches.byId(ids, batch -> prices.selectListByQuery(QueryWrapper.create()
+                        .where(PRODUCT_PRICE_ROW.SKU_ID.in(batch)).and(PRODUCT_PRICE_ROW.VALID_TO.isNull())
+                        .orderBy(PRODUCT_PRICE_ROW.SKU_ID.asc(), PRODUCT_PRICE_ROW.ID.asc())))
+                .stream().collect(Collectors.groupingBy(ProductPriceRow::getSkuId));
     }
 
     private static QueryWrapper currentPricesQuery(long sku) {

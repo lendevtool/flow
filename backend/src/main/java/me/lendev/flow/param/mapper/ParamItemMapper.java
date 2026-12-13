@@ -21,6 +21,48 @@ import org.apache.ibatis.annotations.Update;
 public interface ParamItemMapper extends BaseMapper<ParamItem> {
 
     /**
+     * 按归属和编辑版本写回完整表单，保留显式清空可选列的语义。
+     */
+    @Update("""
+        UPDATE sys_param_item
+        SET name = #{name},
+            nameEn = #{nameEn},
+            enable = #{enable},
+            sort = #{sort},
+            remark = #{remark},
+            value1 = #{value1},
+            value2 = #{value2},
+            value3 = #{value3},
+            value4 = #{value4},
+            value5 = #{value5},
+            value6 = #{value6},
+            value7 = #{value7},
+            value8 = #{value8},
+            value9 = #{value9},
+            extra = #{extra,typeHandler=me.lendev.flow.param.support.ParamJsonTypeHandler},
+            updatedBy = #{updatedBy},
+            updatedAt = #{updatedAt},
+            editRevision = editRevision + 1
+        WHERE id = #{id}
+            AND groupId = #{groupId}
+            AND editRevision = #{editRevision}
+        """)
+    int edit(ParamItem item);
+
+    /**
+     * 首次使用槽位时固定字典绑定，令此前打开的编辑表单失效。
+     */
+    @Update("""
+        UPDATE sys_param_item
+        SET extra = #{extra,typeHandler=me.lendev.flow.param.support.ParamJsonTypeHandler},
+            editRevision = editRevision + 1
+        WHERE id = #{id}
+            AND groupId = #{groupId}
+            AND editRevision = #{editRevision}
+        """)
+    int freeze(ParamItem slot);
+
+    /**
      * 批量更新已锁定明细的序号和更新人信息。
      */
     @Update("<script>UPDATE sys_param_item " + ParamSortSql.SET_ORDER)
@@ -65,23 +107,41 @@ public interface ParamItemMapper extends BaseMapper<ParamItem> {
     /**
      * 判断交易市场参数项是否已有日历记录，调用方应先锁定该参数项。
      */
-    @Select("SELECT EXISTS (SELECT 1 FROM sys_trading_calendar_day WHERE marketItemId = #{itemId})")
+    @Select("SELECT EXISTS ( SELECT 1 FROM sys_trading_calendar_day WHERE marketItemId = #{itemId} )")
     boolean hasCalendarDays(@Param("itemId") long itemId);
 
     /**
      * 判断参数项是否已被待办、周期或流程引用；调用方先锁定所属分类和参数项。
      */
     @Select("""
-            SELECT EXISTS (SELECT 1 FROM wb_todo WHERE marketItemId = #{itemId}
-                    OR dimension1ItemId = #{itemId} OR dimension2ItemId = #{itemId} OR dimension3ItemId = #{itemId}
-                    OR dimension4ItemId = #{itemId} OR dimension5ItemId = #{itemId})
-                OR EXISTS (SELECT 1 FROM wb_todo_series WHERE marketItemId = #{itemId}
-                    OR dimension1ItemId = #{itemId} OR dimension2ItemId = #{itemId} OR dimension3ItemId = #{itemId}
-                    OR dimension4ItemId = #{itemId} OR dimension5ItemId = #{itemId})
-                OR EXISTS (SELECT 1 FROM wf_instance WHERE
-                    dimension1ItemId = #{itemId} OR dimension2ItemId = #{itemId} OR dimension3ItemId = #{itemId}
-                    OR dimension4ItemId = #{itemId} OR dimension5ItemId = #{itemId})
-            """)
+        SELECT EXISTS (
+            SELECT 1
+            FROM wb_todo
+            WHERE marketItemId = #{itemId}
+                OR dimension1ItemId = #{itemId}
+                OR dimension2ItemId = #{itemId}
+                OR dimension3ItemId = #{itemId}
+                OR dimension4ItemId = #{itemId}
+                OR dimension5ItemId = #{itemId}
+        ) OR EXISTS (
+            SELECT 1
+            FROM wb_todo_series
+            WHERE marketItemId = #{itemId}
+                OR dimension1ItemId = #{itemId}
+                OR dimension2ItemId = #{itemId}
+                OR dimension3ItemId = #{itemId}
+                OR dimension4ItemId = #{itemId}
+                OR dimension5ItemId = #{itemId}
+        ) OR EXISTS (
+            SELECT 1
+            FROM wf_instance
+            WHERE dimension1ItemId = #{itemId}
+                OR dimension2ItemId = #{itemId}
+                OR dimension3ItemId = #{itemId}
+                OR dimension4ItemId = #{itemId}
+                OR dimension5ItemId = #{itemId}
+        )
+        """)
     boolean hasTodoReferences(@Param("itemId") long itemId);
 }
 

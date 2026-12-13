@@ -24,19 +24,25 @@ public interface WorkflowSceneMapper {
     @Select("SELECT " + COLUMNS + " FROM sys_notification_scene WHERE scene_type='WORKFLOW_EXTRA' AND enabled=TRUE ORDER BY scene_code")
     List<Scene> enabledExtras();
 
-    @Select("SELECT COUNT(*) FROM sys_notification_scene_group WHERE scene_code=#{code}")
+    @Select("SELECT COUNT(*) FROM sys_notification_scene_group WHERE scene_code = #{code}")
     long groupCount(@Param("code") String code);
 
     @Select("""
-            SELECT COUNT(DISTINCT d.id) FROM wf_definition_notification_ref r
-            JOIN wf_definition d ON d.id=r.definition_id WHERE r.scene_code=#{code} AND d.status='PUBLISHED'
-            """)
+        SELECT COUNT(DISTINCT d.id)
+        FROM wf_definition_notification_ref r
+        JOIN wf_definition d ON d.id = r.definition_id
+        WHERE r.scene_code = #{code}
+            AND d.status = 'PUBLISHED'
+        """)
     long publishedDefinitionCount(@Param("code") String code);
 
     @Select("""
-            SELECT COUNT(DISTINCT i.id) FROM wf_definition_notification_ref r
-            JOIN wf_instance i ON i.definitionId=r.definition_id WHERE r.scene_code=#{code} AND i.status='RUNNING'
-            """)
+        SELECT COUNT(DISTINCT i.id)
+        FROM wf_definition_notification_ref r
+        JOIN wf_instance i ON i.definitionId = r.definition_id
+        WHERE r.scene_code = #{code}
+            AND i.status = 'RUNNING'
+        """)
     long runningInstanceCount(@Param("code") String code);
 
     String MAIL_TEMPLATE = """
@@ -51,20 +57,29 @@ public interface WorkflowSceneMapper {
     List<MailTemplate> mailTemplates();
 
     @Insert("""
-            INSERT INTO sys_notification_scene(scene_code,name_cn,name_en,scene_type,enabled,in_app_title_template,
-                in_app_summary_template,mail_template_id,updated_by,updated_at)
-            VALUES (#{row.sceneCode},#{row.nameCn},#{row.nameEn,jdbcType=VARCHAR},#{row.type},#{row.enabled},
-                #{row.titleTemplate,jdbcType=VARCHAR},#{row.summaryTemplate,jdbcType=VARCHAR},#{row.mailTemplateId,jdbcType=BIGINT},#{actor},#{now})
-            """)
+        INSERT INTO sys_notification_scene(scene_code, name_cn, name_en, scene_type, enabled,
+            in_app_title_template, in_app_summary_template, mail_template_id, updated_by, updated_at)
+        VALUES (#{row.sceneCode}, #{row.nameCn}, #{row.nameEn,jdbcType=VARCHAR}, #{row.type},
+            #{row.enabled}, #{row.titleTemplate,jdbcType=VARCHAR}, #{row.summaryTemplate,jdbcType=VARCHAR},
+            #{row.mailTemplateId,jdbcType=BIGINT}, #{actor}, #{now})
+        """)
     int insert(@Param("row") Scene row, @Param("actor") int actor, @Param("now") LocalDateTime now);
 
     @Update("""
-            UPDATE sys_notification_scene SET name_cn=#{row.nameCn},name_en=#{row.nameEn,jdbcType=VARCHAR},enabled=#{row.enabled},
-                in_app_title_template=#{row.titleTemplate,jdbcType=VARCHAR},in_app_summary_template=#{row.summaryTemplate,jdbcType=VARCHAR},
-                mail_template_id=#{row.mailTemplateId,jdbcType=BIGINT},activation_version=#{row.activationVersion},
-                version=#{row.version},updated_by=#{actor},updated_at=#{now}
-            WHERE scene_code=#{row.sceneCode} AND version=#{previousVersion}
-            """)
+        UPDATE sys_notification_scene
+        SET name_cn = #{row.nameCn},
+            name_en = #{row.nameEn,jdbcType=VARCHAR},
+            enabled = #{row.enabled},
+            in_app_title_template = #{row.titleTemplate,jdbcType=VARCHAR},
+            in_app_summary_template = #{row.summaryTemplate,jdbcType=VARCHAR},
+            mail_template_id = #{row.mailTemplateId,jdbcType=BIGINT},
+            activation_version = #{row.activationVersion},
+            version = #{row.version},
+            updated_by = #{actor},
+            updated_at = #{now}
+        WHERE scene_code = #{row.sceneCode}
+            AND version = #{previousVersion}
+        """)
     int update(@Param("row") Scene row, @Param("previousVersion") long previousVersion,
                @Param("actor") int actor, @Param("now") LocalDateTime now);
 

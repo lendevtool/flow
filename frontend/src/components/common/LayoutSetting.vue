@@ -1,10 +1,10 @@
 <template>
-  <div>
+  <div v-if="appStore.layoutSettingVisible" class="flex items-center">
     <n-tooltip trigger="hover" placement="left">
       <template #trigger>
         <n-button
           id="layout-setting"
-          type="primary"
+          text
           :aria-label="t('布局设置')"
           @click="modalRef.open()"
         >

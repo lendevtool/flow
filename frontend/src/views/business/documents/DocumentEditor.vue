@@ -9,6 +9,12 @@
     :close-on-esc="!saving"
     @update:show="show => !show && close()"
   >
+    <DeniedSubmission
+      v-if="denied"
+      menu="DocumentCenterView"
+      :action="mode === 'edit' ? 'DocumentCenterEdit' : 'DocumentCenterUpload'"
+      @restored="denied = false"
+    />
     <n-form id="document-editor" :disabled="saving" @submit.prevent="save">
       <template v-if="mode !== 'version'">
         <n-form-item :label="t('文档名称')" required>
@@ -65,6 +71,21 @@
           </n-button>
         </n-upload>
       </n-form-item>
+      <div v-if="file" class="mb-12 break-all" aria-live="polite">
+        <p>{{ file.name }} · {{ formatDocumentSize(file.size) }} → {{ form.name || t('文档名称') }}</p>
+        <n-text v-if="mode === 'version'">
+          {{ t('上传后将新增一个文档版本。') }}
+        </n-text>
+        <template v-if="saving">
+          <p v-if="progress === 100">
+            {{ t('服务器处理中') }}
+          </p>
+          <n-progress v-else-if="progress !== null" type="line" :percentage="progress" />
+          <p v-else>
+            {{ t('正在上传') }}
+          </p>
+        </template>
+      </div>
     </n-form>
 
     <template #footer>
@@ -90,10 +111,13 @@
 import type { UploadFileInfo } from 'naive-ui'
 import type { DimensionValues, DocumentMetadata, DocumentOptions, DocumentRecord } from './api'
 import type { DocumentFilters } from './model'
-import { computed, reactive, ref } from 'vue'
+import { computed, onScopeDispose, reactive, ref } from 'vue'
+import DeniedSubmission from '@/components/common/DeniedSubmission.vue'
+import { canLeaveEditor, useDirtyGuard } from '@/composables/useDirtyGuard'
 import { t } from '@/i18n'
+import { permissionDenied } from '@/utils/http/permission'
 import api from './api'
-import { dimensionLabel, dimensionSelectOptions, dimensionSlots, documentSelectOptions } from './model'
+import { dimensionLabel, dimensionSelectOptions, dimensionSlots, documentSelectOptions, formatDocumentSize } from './model'
 
 const props = defineProps<{
   mode: 'create' | 'edit' | 'version'
@@ -114,8 +138,20 @@ const form = reactive<Omit<DocumentMetadata, 'dimensions'> & Pick<DocumentFilter
 })
 const files = ref<UploadFileInfo[]>([])
 const saving = ref(false)
+const denied = ref(false)
+const progress = ref<number | null>(null)
+const baseline = JSON.stringify(form)
+useDirtyGuard(() => !!files.value.length || baseline !== JSON.stringify(form), () => saving.value)
+onScopeDispose(() => {
+  files.value = []
+})
+function updateProgress(percent: number | null) {
+  progress.value = percent
+}
 const file = computed(() => files.value[0]?.file)
 const canSave = computed(() => {
+  if (denied.value)
+    return false
   if (props.mode === 'version')
     return Boolean(file.value)
   return Boolean(form.name.trim()) && (props.mode === 'edit' || Boolean(file.value))
@@ -130,8 +166,8 @@ const departmentOptions = computed(() => documentSelectOptions(props.options.dep
 const productOptions = computed(() => documentSelectOptions(props.options.products, props.initial?.productId ?? null))
 const dimensions = computed(() => props.options.dimensions.filter(dimension => dimension.enabled || form.dimensions[dimension.slot]))
 
-function close() {
-  if (!saving.value)
+async function close() {
+  if (!saving.value && await canLeaveEditor())
     emit('close')
 }
 
@@ -152,20 +188,21 @@ async function save() {
     productId: form.productId,
     dimensions,
   }
+  progress.value = null
   saving.value = true
   try {
     if (mode === 'version' && initial && selectedFile)
-      await api.addVersion(initial.id, selectedFile)
+      await api.addVersion(initial.id, selectedFile, updateProgress)
     else if (mode === 'edit' && initial)
       await api.update(initial.id, metadata)
     else if (mode === 'create' && selectedFile)
-      await api.create(metadata, selectedFile)
+      await api.create(metadata, selectedFile, updateProgress)
     else
       return
     emit('saved', mode)
   }
-  catch {
-    // 统一错误提示保留表单，便于修正后重试。
+  catch (error) {
+    denied.value = permissionDenied(error)
   }
   finally {
     saving.value = false

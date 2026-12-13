@@ -1,59 +1,66 @@
 <template>
   <n-card v-if="groups.length" size="small" class="workflow-fields" :class="{ readonly: !editable.length }">
     <div v-for="group in groups" :key="String(group.editable)" class="fields-grid" :class="{ 'fields-grid-readonly': !group.editable }">
-      <div v-for="field in group.fields" :key="field.code" class="form-field">
-        <label :for="`workflow-field-${field.code}`">
+      <div v-for="field in group.fields" :key="field.code" class="form-field" role="group" :aria-labelledby="`${prefix}-label-${field.code}`" @focusout="touch(field.code)">
+        <label :id="`${prefix}-label-${field.code}`" :for="group.editable ? controlId(field.code) : undefined">
           {{ field.config ? displayName(field.config.name, field.config.nameEn) : field.code }}
           <span v-if="required.includes(field.code)" class="required">*</span>
         </label>
         <div v-if="field.config?.dataType === 'ATTACHMENT'" class="file-list">
           <div v-for="file in files(field.code)" :key="file.versionId" class="file-row">
             <span>{{ attachmentNames[file.versionId] || file.versionId }}</span>
-            <n-button v-if="instanceId && savedFile(field.code, file)" text type="primary" @click="$emit('download', file)">
-              {{ t('下载') }}
-            </n-button>
+            <WorkflowFileDownload
+              v-if="instanceId && savedFile(field.code, file)"
+              :instance-id="instanceId" :file="file" :name="attachmentNames[file.versionId] || file.versionId"
+            />
             <n-button v-if="group.editable" text type="error" :disabled="disabled" @click="removeFile(field.code, file.versionId)">
               {{ t('移除') }}
             </n-button>
           </div>
           <label v-if="group.editable" class="upload-control">
             <span>{{ t(uploading === field.code ? '正在上传' : '上传附件') }}</span>
-            <input :id="`workflow-field-${field.code}`" type="file" multiple :disabled="disabled || !!uploading" @change="chooseFiles(field.code, $event)">
+            <input v-bind="controlAttrs(field.code)" type="file" multiple :disabled="disabled || !!uploading" @change="chooseFiles(field.code, $event)">
           </label>
           <span v-else-if="!files(field.code).length">—</span>
         </div>
         <span v-else-if="!group.editable" class="read-value">{{ asLabel(field) }}</span>
-        <n-select
-          v-else-if="field.config?.dataType === 'BOOLEAN'"
-          :value="booleanText(field.code)"
-          :options="booleanOptions"
-          :disabled="disabled"
-          clearable
-          @update:value="set(field.code, $event == null ? null : $event === 'true')"
-        />
-        <n-select v-else-if="field.config?.dataType === 'ENUM_MULTI'" :value="asList(field.code)" multiple clearable :disabled="disabled" :options="choices(field)" @update:value="set(field.code, $event)" />
-        <n-select v-else-if="field.config?.dataType === 'ENUM'" :value="asText(field.code)" clearable :disabled="disabled" :options="choices(field)" @update:value="set(field.code, $event)" />
+        <div v-else-if="['BOOLEAN', 'ENUM_MULTI', 'ENUM'].includes(field.config?.dataType ?? '')" v-select-access="{ ...controlAttrs(field.code), 'aria-expanded': !!expanded[field.code] }" class="min-w-0">
+          <n-select
+            :value="field.config?.dataType === 'BOOLEAN' ? booleanText(field.code) : field.config?.dataType === 'ENUM_MULTI' ? asList(field.code) : asText(field.code)"
+            :multiple="field.config?.dataType === 'ENUM_MULTI'"
+            :options="field.config?.dataType === 'BOOLEAN' ? booleanOptions : choices(field)"
+            :disabled="disabled"
+            clearable
+            @update:show="expanded[field.code] = $event"
+            @update:value="set(field.code, field.config?.dataType === 'BOOLEAN' && $event != null ? $event === 'true' : $event)"
+          />
+        </div>
         <input
           v-else-if="field.config?.dataType === 'DATE' || field.config?.dataType === 'DATETIME'"
-          :id="`workflow-field-${field.code}`"
+          v-bind="controlAttrs(field.code)"
           class="date-input"
           :type="field.config.dataType === 'DATE' ? 'date' : 'datetime-local'"
           :value="asText(field.code) ?? ''"
           :disabled="disabled"
           @change="set(field.code, ($event.target as HTMLInputElement).value || null)"
         >
-        <n-input v-else :input-props="{ id: `workflow-field-${field.code}` }" :value="asText(field.code)" clearable :disabled="disabled" @update:value="set(field.code, $event)" />
+        <n-input v-else :input-props="controlAttrs(field.code)" :value="asText(field.code)" clearable :disabled="disabled" @update:value="set(field.code, $event)" />
+        <n-text v-if="invalid(field.code)" :id="`${prefix}-err-${field.code}`" class="field-error" role="alert" type="error">
+          {{ t('此为必填项') }}
+        </n-text>
       </div>
     </div>
   </n-card>
 </template>
 
 <script setup lang="ts">
+import type { DirectiveBinding } from 'vue'
 import type { AttachmentRef, WorkflowValue, WorkflowValues } from './api'
 import type { WorkflowDefinition } from '@/views/pms/workflow/api'
-import { computed } from 'vue'
+import { computed, nextTick, reactive, useId } from 'vue'
 import { t } from '@/i18n'
 import { displayName } from '@/i18n/names'
+import WorkflowFileDownload from './WorkflowFileDownload.vue'
 
 type Field = WorkflowDefinition['fields'][number]
 const props = defineProps<{
@@ -67,11 +74,70 @@ const props = defineProps<{
   attachmentNames: Record<string, string>
   disabled: boolean
 }>()
-const emit = defineEmits<{ change: [code: string, value: WorkflowValue], upload: [code: string, files: File[]], download: [AttachmentRef] }>()
+const emit = defineEmits<{ change: [code: string, value: WorkflowValue], upload: [code: string, files: File[]] }>()
 const groups = computed(() => [false, true].map(editable => ({
   editable,
   fields: props.fields.filter(field => props.editable.includes(field.code) === editable),
 })).filter(group => group.fields.length))
+
+const prefix = useId()
+const expanded = reactive<Record<string, boolean>>({})
+function controlId(code: string) {
+  return `${prefix}-field-${code}`
+}
+function controlAttrs(code: string) {
+  return {
+    'id': controlId(code),
+    'aria-labelledby': `${prefix}-label-${code}`,
+    'aria-required': props.required.includes(code),
+    'aria-invalid': invalid(code),
+    'aria-describedby': invalid(code)
+      ? `${prefix}-err-${code}`
+      : undefined,
+  }
+}
+
+// 非搜索模式的 NSelect 在内部 div 接收键盘焦点，不渲染 input。
+function syncSelect(el: HTMLElement, binding: DirectiveBinding<ReturnType<typeof controlAttrs> & { 'aria-expanded': boolean }>) {
+  const target = el.querySelector<HTMLElement>('.n-base-selection-label, .n-base-selection-tags')
+  if (!target)
+    return
+  target.setAttribute('role', 'combobox')
+  for (const [key, value] of Object.entries(binding.value)) {
+    if (value === undefined)
+      target.removeAttribute(key)
+    else
+      target.setAttribute(key, String(value))
+  }
+}
+const vSelectAccess = { mounted: syncSelect, updated: syncSelect }
+
+const touched = reactive(new Set<string>())
+function invalid(code: string) {
+  if (!touched.has(code) || !props.required.includes(code) || !props.editable.includes(code))
+    return false
+  const value = props.values[code]
+  return value == null || (typeof value === 'string'
+    ? !value.trim()
+    : Array.isArray(value) && !value.length)
+}
+function touch(code: string) {
+  touched.add(code)
+}
+
+function validate() {
+  props.required.forEach(touch)
+  const field = props.fields.find(item => invalid(item.code))
+  if (!field)
+    return true
+  void nextTick(() => {
+    const control = document.getElementById(controlId(field.code))
+    control?.scrollIntoView?.({ block: 'center' })
+    control?.focus()
+  })
+  return false
+}
+defineExpose({ validate })
 
 const booleanOptions = [
   {
@@ -167,7 +233,10 @@ function chooseFiles(code: string, event: Event) {
   min-width: 0;
 }
 .form-field > label {
-  text-align: right;
+  text-align: left;
+}
+.field-error {
+  grid-column: 2;
 }
 .readonly {
   background: #8881;

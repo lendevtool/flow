@@ -29,7 +29,14 @@ public class DocumentGenerationFiles {
     /**
      * 未固定的文件候选及其所属的业务记录，用于加锁复核。
      */
-    public record Unadopted(Target target, long recordId, long documentId, long versionId) {
+    public record Unadopted(Target target, String businessId, long documentId, long versionId,
+                            LocalDateTime updatedAt) {
+        /**
+         * 延迟到逐条处理时解析，避免单个无效归属中断整批查询。
+         */
+        public long recordId() {
+            return Long.parseLong(businessId);
+        }
     }
 
     private final DocumentService documents;
@@ -74,9 +81,11 @@ public class DocumentGenerationFiles {
 
     /**
      * 清理未被业务采用的文件版本，已固定版本受到保护。
+     *
+     * @return 本次是否成功登记后台删除
      */
-    public void discard(Target target, long id, long documentId, long versionId, int actor) {
-        documents.discardGenerationVersion(owner(target, id), documentId, versionId, actor);
+    public boolean discard(Target target, long id, long documentId, long versionId, int actor) {
+        return documents.discardGenerationVersion(owner(target, id), documentId, versionId, actor);
     }
 
     private DocumentCenter.BusinessRecord owner(Target type, long id) {

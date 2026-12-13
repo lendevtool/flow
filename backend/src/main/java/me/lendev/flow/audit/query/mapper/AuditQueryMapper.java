@@ -130,10 +130,18 @@ public interface AuditQueryMapper extends BaseMapper<OperationLog> {
      * 启动时用一次查询确认三张表都可访问。
      */
     @Select("""
-            SELECT id FROM sys_audit_outbox WHERE 1 = 0
-            UNION ALL SELECT id FROM sys_operation_log WHERE 1 = 0
-            UNION ALL SELECT id FROM sys_operation_change WHERE 1 = 0
-            """)
+        SELECT id
+        FROM sys_audit_outbox
+        WHERE 1 = 0
+        UNION ALL
+        SELECT id
+        FROM sys_operation_log
+        WHERE 1 = 0
+        UNION ALL
+        SELECT id
+        FROM sys_operation_change
+        WHERE 1 = 0
+        """)
     List<Long> probeTables();
 
     /**

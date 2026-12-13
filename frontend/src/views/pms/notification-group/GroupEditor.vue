@@ -28,7 +28,7 @@
               </n-tag>
             </n-descriptions-item>
           </n-descriptions>
-          <n-form v-else label-placement="top" :disabled="sending" @submit.prevent="save">
+          <n-form v-else label-placement="left" label-align="left" label-width="clamp(84px, 22vw, 112px)" :disabled="sending" @submit.prevent="save">
             <n-form-item :label="t('群组名称')" required>
               <n-input v-model:value="name" :maxlength="100" :count-graphemes="countTrimmedCharacters" :input-props="{ 'aria-label': t('群组名称') }" />
             </n-form-item>

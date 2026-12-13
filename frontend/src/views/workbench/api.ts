@@ -124,8 +124,11 @@ function queryParams(query: TodoQuery & { groupBy?: string }) {
 }
 
 export default {
-  list: (query: TodoQuery): Promise<Response<{ records: Todo[], total: number, scopeCounts: Record<Scope, number> }>> =>
-    request.get(prefix, queryParams(query)),
+  list: (query: TodoQuery, signal?: AbortSignal): Promise<Response<{ records: Todo[], total: number, scopeCounts: Record<Scope, number> }>> =>
+    request.get(prefix, {
+      ...queryParams(query),
+      signal,
+    }),
   detail: (id: number): Promise<Response<Todo>> => request.get(`${prefix}/${id}`, options),
   managedDetail: (id: number): Promise<Response<Todo>> => request.get(`${prefix}/manage/${id}`, options),
   managedAssign: (id: number, version: number, assigneeUserId: number): Promise<Response<Todo>> =>
@@ -136,8 +139,11 @@ export default {
     request.patch(`${prefix}/${id}`, body, options),
   action: (id: number, action: TodoAction, body: { version: number, reason?: string, assigneeUserId?: number }): Promise<Response<Todo>> =>
     request.post(`${prefix}/${id}/actions/${action}`, body, options),
-  calendar: (query: TodoQuery): Promise<Response<CalendarTodo[]>> =>
-    request.get(`${prefix}/calendar`, queryParams(query)),
+  calendar: (query: TodoQuery, signal?: AbortSignal): Promise<Response<CalendarTodo[]>> =>
+    request.get(`${prefix}/calendar`, {
+      ...queryParams(query),
+      signal,
+    }),
   statistics: (query: TodoQuery, groupBy: string): Promise<Response<Statistics[]>> =>
     request.get(`${prefix}/statistics`, queryParams({ ...query, groupBy })),
   publicDimensions: (): Promise<Response<PublicDimension[]>> => request.get(`${prefix}/public-dimensions`, options),

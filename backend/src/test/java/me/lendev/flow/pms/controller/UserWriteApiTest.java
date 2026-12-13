@@ -126,6 +126,19 @@ class UserWriteApiTest extends ApiTestBase {
     }
 
     @Test
+    void accountPatchDistinguishesOmittedFieldsFromExplicitClears() throws Exception {
+        var token = loginAsAdmin();
+        var identity = userService.getById(1L).getIdentityKey();
+        data(patchJson("/user/1", token, map("nameCn", "张三", "nameEn", "Zhang San", "mobile", "13800000000")));
+        data(patchJson("/user/1", token, map("nameEn", null, "mobile", "   ")));
+        var user = userService.getById(1L);
+        assertEquals("张三", user.getNameCn());
+        assertNull(user.getNameEn());
+        assertNull(user.getMobile());
+        assertEquals(identity, user.getIdentityKey());
+    }
+
+    @Test
     void editingChineseNameDoesNotDependOnLegacyProfile() throws Exception {
         String token = loginAsAdmin();
         profileService.removeById(1L);

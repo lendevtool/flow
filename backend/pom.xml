@@ -45,6 +45,7 @@
 
         <!-- Jacoco coverage threshold -->
         <jacoco.line.coverage>0.93</jacoco.line.coverage>
+        <jacoco.branch.coverage>0.85</jacoco.branch.coverage>
     </properties>
 
 
@@ -343,6 +344,11 @@
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
                                             <minimum>${jacoco.line.coverage}</minimum>
+                                        </limit>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>${jacoco.branch.coverage}</minimum>
                                         </limit>
                                     </limits>
                                 </rule>

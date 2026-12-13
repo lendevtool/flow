@@ -211,6 +211,36 @@ class WorkflowRuntimeApiTest extends ApiTestBase {
     }
 
     @Test
+    void forwardChecksWholeSelectionAndKeepsClosedAndRepeatedResultsInFlowOrder() throws Exception {
+        String admin = loginAsAdmin();
+        installMembers();
+        long definition = publish(admin, "WF_DEMO_PAYMENT");
+        var first = start(admin, definition, "forward-closed");
+        var second = start(admin, definition, "forward-open");
+        long closed = task(first, "request");
+        long open = task(second, "request");
+        data(postJson(path(first) + "/actions/cancel", admin,
+                map("requestKey", "end-forward", "version", version(first), "reason", "Ended")));
+        int delegate = createMember(admin, "batch_delegate");
+        var now = LocalDateTime.now(ZoneId.of("Asia/Shanghai"));
+        var delegation = data(postJson("/workflow/delegations", admin, map("delegateUserId", delegate,
+                "startsAt", now.plusHours(1), "endsAt", now.plusHours(2))));
+        String api = "/workflow/delegations/" + delegation.path("id").asLong() + "/forward";
+        assertTrue(data(postJson(api, admin, map("todoIds", List.of()))).isEmpty());
+        body(postJson(api, admin, map("todoIds", List.of(open, Long.MAX_VALUE))), 404);
+        var request = map("todoIds", List.of(open, closed, open));
+        var result = data(postJson(api, admin, request));
+        assertEquals(2, result.size());
+        assertEquals(closed, result.get(0).path("todoId").asLong());
+        assertEquals("CLOSED", result.get(0).path("status").asString());
+        assertEquals(open, result.get(1).path("todoId").asLong());
+        assertEquals("FORWARDED", result.get(1).path("status").asString());
+        assertEquals("ALREADY_FORWARDED", data(postJson(api, admin, request)).get(1).path("status").asString());
+        jdbc.update("UPDATE `user` SET enable = FALSE WHERE id = ?", delegate);
+        body(postJson(api, admin, request), 409);
+    }
+
+    @Test
     void supportsPrimarySettingsAndValidatesForwarding() throws Exception {
         String admin = loginAsAdmin();
         installMembers();
@@ -448,6 +478,56 @@ class WorkflowRuntimeApiTest extends ApiTestBase {
         String message = blocked.path("message").asString();
         assertTrue(message.contains("Second Review"));
         assertTrue(message.contains("流程示例 · 安全"));
+    }
+
+    @Test
+    void disabledPreviousPrimaryDoesNotBlockAnAssignedReviewer() throws Exception {
+        String admin = loginAsAdmin();
+        installMembers();
+        int primary = createMember(admin, "previous_primary");
+        jdbc.update("INSERT INTO user_roles_role(userId, roleId) SELECT ?,id FROM role WHERE code='WF_DEMO_REQUESTER'", primary);
+        var draft = data(postJson("/workflow/definitions", admin, map("code", "PAST_HANDLER", "name", "Past handler",
+                "fields", List.of(), "nodes", List.of(
+                        map("key", "request", "order", 1, "title", "Request", "mode", "PRIMARY", "roleCode", "WF_DEMO_REQUESTER"),
+                        map("key", "review", "order", 2, "title", "Review", "mode", "BROADCAST", "roleCode", "WF_DEMO_SECURITY")))));
+        var started = start(admin, publish(admin, draft.path("code").asString()), "past-start");
+        var flow = path(started);
+        var review = submit(admin, flow, started, "request", "past-request");
+        jdbc.update("UPDATE wf_role_handler SET userId=? WHERE roleId IN (SELECT id FROM role WHERE code='WF_DEMO_REQUESTER')", primary);
+        jdbc.update("UPDATE `user` SET enable=FALSE WHERE id=?", primary);
+
+        var done = submit(admin, flow, review, "review", "past-approve");
+        assertEquals("DONE", done.path("instance").path("status").asString());
+        assertEquals(version(review) + 1, version(done));
+        assertEquals(3, data(getJson(flow + "/history", admin)).path("total").asInt());
+    }
+
+    @Test
+    void validatesParallelPrimaryByParentStageInsteadOfChildOrder() throws Exception {
+        String admin = loginAsAdmin();
+        installMembers();
+        var nodes = List.of(
+                map("key", "request", "order", 1, "title", "Request", "mode", "PRIMARY", "roleCode", "WF_DEMO_REQUESTER"),
+                map("key", "joint", "order", 2, "title", "Joint"),
+                map("key", "finance", "parentKey", "joint", "order", 1, "title", "Finance", "mode", "PRIMARY", "roleCode", "WF_DEMO_FINANCE"),
+                map("key", "cashier", "parentKey", "joint", "order", 2, "title", "Cashier", "mode", "PRIMARY", "roleCode", "WF_DEMO_CASHIER"));
+        var draft = data(postJson("/workflow/definitions", admin, map("code", "JOINT_CHECK", "name", "Joint check",
+                "fields", List.of(), "nodes", nodes)));
+        var started = start(admin, publish(admin, draft.path("code").asString()), "joint-start");
+        var flow = path(started);
+        jdbc.update("DELETE FROM wf_role_handler WHERE roleId IN (SELECT id FROM role WHERE code IN ('WF_DEMO_REQUESTER','WF_DEMO_FINANCE'))");
+        var failure = body(postJson(flow + "/actions/submit", admin, map("requestKey", "joint-check",
+                "version", version(started), "todoId", task(started, "request"))), 400);
+        assertEquals(List.of("finance"), failure.path("data").path("missingPrimaryHandlers").valueStream()
+                .map(issue -> issue.path("nodeKey").asString()).toList());
+        assertEquals(version(started), version(data(getJson(flow, admin))));
+
+        jdbc.update("INSERT INTO wf_role_handler (userId, roleId, kind, primaryRoleId) SELECT 1,id,'PRIMARY',id FROM role WHERE code='WF_DEMO_FINANCE'");
+        var joint = submit(admin, flow, started, "request", "joint-next");
+        var partial = submit(admin, flow, joint, "cashier", "joint-cashier");
+        jdbc.update("DELETE FROM wf_role_handler WHERE roleId IN (SELECT id FROM role WHERE code='WF_DEMO_CASHIER')");
+        var done = submit(admin, flow, partial, "finance", "joint-finance");
+        assertEquals("DONE", done.path("instance").path("status").asString());
     }
 
     @Test

@@ -166,6 +166,62 @@ class UserAuditApiTest extends ApiTestBase {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void failedSessionIntentRollsBackPasswordChangeAndDeletion() throws Exception {
+        String admin = loginAsAdmin();
+        long id = create(admin, "audit_rollback_ac", List.of(2));
+        try {
+            String own = login("audit_rollback_ac", "OldAudit1234!");
+            long existing = jdbc.queryForObject("SELECT COALESCE(MAX(id),0) FROM sys_audit_outbox", Long.class);
+            jdbc.execute("ALTER TABLE sys_audit_outbox ADD CONSTRAINT reject_revoke CHECK(id <= " + existing
+                    + " OR operationCode <> 'system.user.session.revoke')");
+            try {
+                body(postJson("/auth/password", own,
+                        map("oldPassword", "OldAudit1234!", "newPassword", "NextAudit1234!")), 503);
+                body(deleteJson("/user/" + id, admin), 503);
+            } finally {
+                jdbc.execute("ALTER TABLE sys_audit_outbox DROP CONSTRAINT reject_revoke");
+            }
+            data(getJson("/user/detail", own));
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM user_roles_role WHERE userId=?", Integer.class, id));
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM profile WHERE userId=?", Integer.class, id));
+            login("audit_rollback_ac", "OldAudit1234!");
+        } finally {
+            clean(id);
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void failedLogoutDoesNotReplayCommittedPasswordChangeOrDeletion() throws Exception {
+        String admin = loginAsAdmin();
+        long id = create(admin, "audit_cleanup_ac", List.of(2));
+        try (var stp = mockStatic(StpUtil.class, CALLS_REAL_METHODS)) {
+            stp.when(() -> StpUtil.logout(id)).thenThrow(new IllegalStateException("cleanup unavailable"));
+            String own = login("audit_cleanup_ac", "OldAudit1234!");
+            data(postJson("/auth/password", own,
+                    map("oldPassword", "OldAudit1234!", "newPassword", "NextAudit1234!")));
+            assertUnknownRevoke("system.user.password.change");
+            login("audit_cleanup_ac", "NextAudit1234!");
+            data(deleteJson("/user/" + id, admin));
+            assertUnknownRevoke("system.user.delete");
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM `user` WHERE id=?", Integer.class, id));
+            worker.runOnce();
+            stp.verify(() -> StpUtil.logout(id), times(2));
+        } finally {
+            clean(id);
+        }
+    }
+
+    private void assertUnknownRevoke(String operation) {
+        var event = latest(operation);
+        var revoke = latest("system.user.session.revoke");
+        assertEquals("SUCCESS", event.path("result").asString());
+        assertEquals(event.path("operationId"), revoke.path("operationId"));
+        assertEquals("UNKNOWN", revoke.path("result").asString());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void redisCleanupFailureKeepsCommittedDisableAndDoesNotReplayBusiness() throws Exception {
         String admin = loginAsAdmin();
         long id = create(admin, "audit_redis_failure", List.of(2));

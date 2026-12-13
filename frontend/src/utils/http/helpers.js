@@ -1,23 +1,26 @@
 import { t } from '@/i18n'
 import { useAuthStore } from '@/store'
 
-let isConfirming = false
-
 function handleAuthExpired(content, needTip) {
-  if (isConfirming || !needTip)
+  if (!needTip)
     return
-  isConfirming = true
+  const auth = useAuthStore()
+  const token = auth.accessToken
+  if (!token || auth.sessionExpired)
+    return
+  // 先锁定会话，取消、Esc 或关闭提示都不能恢复旧页面的写权限。
+  auth.sessionExpired = true
+  $dialog.destroyAll?.()
   $dialog.confirm({
     title: t('提示'),
     type: 'info',
     content,
+    positiveText: t('重新登录'),
     confirm() {
-      useAuthStore().logout()
+      if (!auth.sessionExpired || auth.accessToken !== token)
+        return
+      auth.logout()
       window.$message?.success(t('已退出登录'))
-      isConfirming = false
-    },
-    cancel() {
-      isConfirming = false
     },
   })
   return false

@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import me.lendev.flow.common.auth.PermissionCode;
 import me.lendev.flow.common.auth.RoleType;
 import me.lendev.flow.common.exception.BadRequestException;
+import me.lendev.flow.common.validation.EditRevisions;
 import me.lendev.flow.param.domain.ParamGroup;
 import me.lendev.flow.param.domain.ParamItem;
 import me.lendev.flow.param.mapper.ParamGroupMapper;
@@ -173,10 +174,9 @@ public class TodoDimensionParameters {
         if (!isBindingLocked(slot)) {
             var extra = slot.getExtra() instanceof ObjectNode object ? object.deepCopy() : json.createObjectNode();
             extra.put(BINDING_LOCKED, true);
-            ParamItem patch = new ParamItem();
-            patch.setId(slot.getId());
-            patch.setExtra(extra);
-            items.update(patch);
+            slot.setExtra(extra);
+            EditRevisions.requireUpdated(items.freeze(slot));
+            slot.setEditRevision(slot.getEditRevision() + 1);
             slotGroup.setVersion(slotGroup.getVersion() + 1);
             ParamGroup groupPatch = new ParamGroup();
             groupPatch.setId(slotGroup.getId());

@@ -4,6 +4,7 @@ import cn.hutool.crypto.digest.DigestUtil;
 
 import java.util.List;
 
+import me.lendev.flow.performance.SqlProbe;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -18,7 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
  * 接口测试基类，与其它测试共用同一个 Spring 上下文，用例默认回滚
  */
 @SpringBootTest
-@Import(JdbcFixtureConfiguration.class)
+@Import({JdbcFixtureConfiguration.class, SqlProbe.class})
 @ExtendWith(SaTokenTestExtension.class)
 @ActiveProfiles({"h2", "test"})
 @AutoConfigureMockMvc

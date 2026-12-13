@@ -168,7 +168,7 @@ class ProductDataTest {
     void collectsEveryPageOfAvailableFields() {
         var first = IntStream.range(0, 100).mapToObj(this::definition).toList();
         var second = List.of(definition(100));
-        var fieldService = new FieldService(null, null) {
+        var fieldService = new FieldService(null, null, null) {
             @Override
             public Page<Definition> page(Query query) {
                 assertThat(query.enable()).isTrue();
@@ -190,7 +190,7 @@ class ProductDataTest {
     @Test
     void unresolvedFieldWithoutSnapshotRemainsVisibleAsText() {
         var codes = List.of("field_1", "retired_field");
-        var fieldService = new FieldService(null, null) {
+        var fieldService = new FieldService(null, null, null) {
             @Override
             public List<Definition> findByCodes(List<String> suppliedCodes) {
                 assertThat(suppliedCodes).isEqualTo(codes);

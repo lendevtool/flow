@@ -3,11 +3,13 @@
     <template #trigger>
       <n-button
         text
-        class="notification-trigger"
+        :class="{ 'notification-trigger': !listOnly }"
+        :type="listOnly ? 'primary' : 'default'"
         :aria-label="count ? t('站内消息，{0} 条未读', count) : t('站内消息')"
         :aria-expanded="show"
       >
-        <n-badge :value="count" :max="99" :show-zero="false">
+        <span v-if="listOnly">{{ t('查看全部') }}</span>
+        <n-badge v-else :value="count" :max="99" :show-zero="false">
           <i class="i-fe:bell block text-20" aria-hidden="true" />
         </n-badge>
       </n-button>
@@ -78,6 +80,7 @@ import { t } from '@/i18n'
 import { useUserStore } from '@/store'
 import { formatDateTime } from '@/utils'
 
+const props = defineProps<{ listOnly?: boolean }>()
 const user = useUserStore()
 const show = ref(false)
 const unreadOnly = ref(false)
@@ -192,14 +195,15 @@ watch(() => user.userId, (id) => {
   count.value = 0
   items.value = []
   nextBeforeId.value = null
-  if (id != null)
+  if (id != null && !props.listOnly)
     void refreshCount()
 }, { immediate: true })
 
 watch(show, (open) => {
   if (open) {
     markFailed.value = false
-    void refreshCount()
+    if (!props.listOnly)
+      void refreshCount()
     void loadPage()
   }
   else {

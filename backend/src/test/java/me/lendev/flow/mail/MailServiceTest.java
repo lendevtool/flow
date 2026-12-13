@@ -106,6 +106,32 @@ class MailServiceTest {
     }
 
     @Test
+    void acceptanceFollowedByLostConfirmationNeverSubmitsTheSameKeyTwice() {
+        when(transport.provider()).thenReturn(Provider.GRAPH);
+        when(admin.loadTemplate("TODO")).thenReturn(template(SendMode.INDIVIDUAL, "正文"));
+        var persisted = mock(StoredSend.class, RETURNS_DEEP_STUBS);
+        when(persisted.created()).thenReturn(true);
+        when(persisted.log().id()).thenReturn(11L);
+        when(persisted.log().status()).thenReturn(Status.UNKNOWN);
+        when(persisted.log().requestDigest()).thenReturn(security.digest(List.of("TODO", List.of(FIRST), Map.of())));
+        when(persisted.details()).thenReturn(List.of(new SendDetail(10L, 1, List.of(FIRST), List.of(),
+                Status.PENDING, null, null, null, null, null)));
+        when(store.findSend("u1", "send-1")).thenReturn(Optional.empty()).thenReturn(Optional.of(persisted));
+        when(store.reserve(any(), anyList())).thenReturn(persisted);
+        when(store.claim(10L)).thenReturn(true);
+        var accepted = new Submission(Status.ACCEPTED, "accepted", null, null, List.of());
+        when(transport.send(eq(CONNECTION), anyList(), any())).thenReturn(accepted);
+        doThrow(new IllegalStateException("确认前中断")).when(store).finish(10L, accepted);
+        var input = new SendRequest("TODO", List.of(FIRST), Map.of(), "send-1");
+
+        assertThrows(IllegalStateException.class, () -> service.send(input, "u1", "first"));
+        service.recoverAbandonedSends();
+        assertEquals(new SendResult(11L, Status.UNKNOWN), service.send(input, "u1", "replay"));
+        verify(store).reserve(any(), anyList());
+        verify(transport).send(eq(CONNECTION), anyList(), any());
+    }
+
+    @Test
     void preservesUncertainSubmissionWithoutRetryAndRecoversAbandonedWork() {
         when(transport.provider()).thenReturn(Provider.GRAPH);
         when(admin.loadTemplate("TODO")).thenReturn(template(SendMode.INDIVIDUAL, "正文"));

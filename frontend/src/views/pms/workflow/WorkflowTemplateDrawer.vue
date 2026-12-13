@@ -9,13 +9,26 @@
           {{ t('返回历史版本') }}
         </NButton>
         <template v-if="!selectedId">
-          <n-data-table :columns="historyColumns" :data="history" :loading="historyLoading" :scroll-x="615" size="small">
+          <n-alert v-if="historyFailed" type="warning">
+            {{ history.length ? t('读取失败，仍显示上次结果。') : t('加载失败，请重试') }}
+            <NButton text @click="loadHistory(historyFailed)">
+              {{ t('重试') }}
+            </NButton>
+          </n-alert>
+          <n-spin v-if="historyLoading && !history.length" />
+          <n-data-table v-if="history.length || (!historyFailed && !historyLoading)" :columns="historyColumns" :data="history" :loading="historyLoading" :scroll-x="615" size="small">
             <template #empty>
               <n-empty :description="t('暂无历史版本')" />
             </template>
           </n-data-table>
-          <n-pagination :page="historyPage" :item-count="historyTotal" :page-size="20" @update:page="loadHistory" />
+          <n-pagination v-if="historyTotal" :page="historyPage" :item-count="historyTotal" :page-size="20" @update:page="loadHistory" />
         </template>
+        <n-alert v-else-if="!detailLoading && !detail" type="error">
+          {{ t('模板详情读取失败') }}
+          <NButton text @click="openVersion(selectedId)">
+            {{ t('重试') }}
+          </NButton>
+        </n-alert>
         <n-spin v-else :show="detailLoading">
           <n-tabs v-model:value="tab" type="line" @update:value="showTab">
             <n-tab-pane name="detail" :tab="t('详情')">
@@ -51,12 +64,19 @@
               <n-empty v-else-if="!detailLoading" :description="t('加载失败，请重试')" />
             </n-tab-pane>
             <n-tab-pane name="instances" :tab="t('流程')">
-              <n-data-table :columns="instanceColumns" :data="instances" :loading="instanceLoading" :scroll-x="1120" size="small">
+              <n-alert v-if="instanceFailed" type="warning">
+                {{ instances.length ? t('读取失败，仍显示上次结果。') : t('加载失败，请重试') }}
+                <NButton text @click="loadInstances(instanceFailed)">
+                  {{ t('重试') }}
+                </NButton>
+              </n-alert>
+              <n-spin v-if="instanceLoading && !instances.length" />
+              <n-data-table v-if="instances.length || (!instanceFailed && !instanceLoading)" :columns="instanceColumns" :data="instances" :loading="instanceLoading" :scroll-x="1120" size="small">
                 <template #empty>
                   <n-empty :description="t('暂无流程')" />
                 </template>
               </n-data-table>
-              <n-pagination class="mt-12" :page="instancePage" :item-count="instanceTotal" :page-size="20" @update:page="loadInstances" />
+              <n-pagination v-if="instanceTotal" class="mt-12" :page="instancePage" :item-count="instanceTotal" :page-size="20" @update:page="loadInstances" />
             </n-tab-pane>
           </n-tabs>
         </n-spin>
@@ -90,11 +110,13 @@ const detailLoading = ref(false)
 const history = ref<WorkflowDefinition[]>([])
 const historyPage = ref(1)
 const historyTotal = ref(0)
+const historyFailed = ref(0)
 const historyLoading = ref(false)
 const retiring = ref(false)
 const instances = ref<Instance[]>([])
 const instancePage = ref(1)
 const instanceTotal = ref(0)
+const instanceFailed = ref(0)
 const instanceLoading = ref(false)
 let detailRequest = 0
 let historyRequest = 0
@@ -327,6 +349,7 @@ const instanceColumns = computed<DataTableColumns<Instance>>(() => [
 
 async function loadHistory(page: number) {
   const current = ++historyRequest
+  historyFailed.value = 0
   historyLoading.value = true
   try {
     const { data } = await workflowDefinitions.history(props.template.id, page)
@@ -337,7 +360,8 @@ async function loadHistory(page: number) {
     }
   }
   catch {
-    // 请求错误由统一拦截器显示。
+    if (current === historyRequest)
+      historyFailed.value = page
   }
   finally {
     if (current === historyRequest)
@@ -371,7 +395,8 @@ async function openVersion(id: number) {
     }
   }
   catch {
-    // 请求错误由统一拦截器显示。
+    if (current === detailRequest)
+      detail.value = undefined
   }
   finally {
     if (current === detailRequest)
@@ -399,6 +424,8 @@ function backToHistory() {
   detailRequest++
   instanceRequest++
   selectedId.value = undefined
+  instanceFailed.value = 0
+  instanceLoading.value = false
   instances.value = []
   instancePage.value = 1
   instanceTotal.value = 0
@@ -410,6 +437,7 @@ async function loadInstances(page: number) {
   if (!id)
     return
   const current = ++instanceRequest
+  instanceFailed.value = 0
   instanceLoading.value = true
   try {
     const { data } = await workflowDefinitions.instances(id, page)
@@ -421,7 +449,8 @@ async function loadInstances(page: number) {
     }
   }
   catch {
-    // 请求错误由统一拦截器显示。
+    if (current === instanceRequest)
+      instanceFailed.value = page
   }
   finally {
     if (current === instanceRequest)

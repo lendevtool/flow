@@ -242,7 +242,8 @@ class WorkflowPeople {
     }
 
     /**
-     * 校验全部单人节点，并返回本次事务分派时使用的主办快照。
+     * 校验传入范围内的单人节点，并返回本次事务分派时使用的主办快照。
+     * 发起时传入完整模板，提交时只传入后续阶段。
      *
      * @throws WorkflowPrimaryHandlerException 存在无法分派的主办节点
      */

@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, ref } from 'vue'
 import OrderEditor from '@/components/common/OrderEditor.vue'
 import TableActions from '@/components/common/TableActions.vue'
+import { useColumns } from '@/components/me/crud/columns'
+import ColumnSettings from '@/components/me/crud/ColumnSettings.vue'
 import { language, naiveDateLocale, setLanguage } from '@/i18n'
 
 let app: App | undefined
@@ -62,6 +64,35 @@ function mountOrderEditor(saving = false) {
 }
 
 describe('vue component compatibility', () => {
+  it('keeps column settings keyboard accessible and cancels preview on Escape', async () => {
+    const choices = [
+      { key: 'id', title: 'ID', locked: true },
+      { key: 'owner', title: 'Owner' },
+    ]
+    const settings = useColumns('', () => choices)
+    mount(() => h(ColumnSettings, { choices, settings }))
+    const trigger = button('Columns')
+    trigger.focus()
+    trigger.click()
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute('role')).toBe('dialog'))
+    const dialog = document.activeElement as HTMLElement
+    dialog.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }))
+    expect(settings.hidden.value.size).toBe(0)
+    const choice = dialog.querySelector<HTMLElement>('[role="checkbox"][tabindex="0"]')!
+    choice.focus()
+    choice.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }))
+    expect(document.activeElement).toBe(button('Apply'))
+    button('Apply').dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    expect(document.activeElement).toBe(choice)
+    expect(choice.textContent).toContain('Owner')
+    choice.click()
+    expect(settings.hidden.value.has('owner')).toBe(true)
+    choice.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger))
+    expect(settings.hidden.value.has('owner')).toBe(false)
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('renders OrderEditor in a teleported modal and updates its model before saving', async () => {
     const { rows, save, show } = mountOrderEditor()
 

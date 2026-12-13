@@ -10,6 +10,9 @@
     <n-text depth="3">
       {{ displayName(field.config.name, field.config.nameEn) }} ({{ field.config.code }}) · {{ typeLabel }}
     </n-text>
+    <p v-if="placeholder" class="mt-6 break-all">
+      {{ t('输入示例或格式') }} · {{ placeholder }}
+    </p>
     <n-form class="mt-16" @submit.prevent="submit">
       <n-checkbox v-model:checked="useNull" :disabled="loading" class="mb-12">
         {{ t('传入空值（null）') }}

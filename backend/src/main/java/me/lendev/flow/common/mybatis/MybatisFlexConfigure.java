@@ -1,12 +1,18 @@
 package me.lendev.flow.common.mybatis;
 
+import javax.sql.DataSource;
+
+import com.mybatisflex.core.FlexConsts;
+import com.mybatisflex.core.datasource.FlexDataSource;
 import com.mybatisflex.core.dialect.DbType;
 import com.mybatisflex.core.dialect.DbTypeUtil;
 import com.mybatisflex.spring.boot.MyBatisFlexCustomizer;
+import com.mybatisflex.spring.boot.SqlSessionFactoryBeanCustomizer;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.datasource.IsolationLevelDataSourceAdapter;
 
 /**
  * 配置 MyBatis-Flex Mapper 扫描和数据源启动校验。
@@ -49,6 +55,28 @@ public class MybatisFlexConfigure {
                 if (missing(properties.getPassword())) {
                     throw new IllegalStateException("MySQL 密码未配置：请设置 DB_PASSWORD");
                 }
+            }
+        };
+    }
+
+    /**
+     * Flex 1.11.8 开启事务时仅登记事务 ID，实际连接在首条 SQL 前才从连接池取得。
+     * 将 Spring 的隔离级别应用在 Flex 缓存连接之前，避免锁定读和快照读看到不同配置版本。
+     * 没有声明隔离级别的事务沿用连接池默认值，连接归还时由 Hikari 恢复连接状态。
+     */
+    @Bean
+    public SqlSessionFactoryBeanCustomizer mysqlTransactionIsolation(DataSource source, DataSourceProperties properties) {
+        return factory -> {
+            if (!missing(properties.getUrl()) && DbTypeUtil.parseDbType(properties.getUrl()) == DbType.MYSQL) {
+                var adapter = new IsolationLevelDataSourceAdapter() {
+                    @Override
+                    protected Boolean getCurrentReadOnlyFlag() {
+                        // 本次仅落实隔离级别，保留原有只读提示的语义。
+                        return null;
+                    }
+                };
+                adapter.setTargetDataSource(source);
+                factory.setDataSource(new FlexDataSource(FlexConsts.NAME, adapter, DbType.MYSQL, false));
             }
         };
     }

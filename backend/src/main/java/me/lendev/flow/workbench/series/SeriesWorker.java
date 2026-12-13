@@ -22,7 +22,7 @@ class SeriesWorker {
     /**
      * 定时扫描到期规则并逐条生成，单条失败不影响其余规则。
      */
-    @Scheduled(fixedDelayString = "${workbench.todo-series.poll-ms:30000}",
+    @Scheduled(scheduler = "businessScheduler", fixedDelayString = "${workbench.todo-series.poll-ms:30000}",
             initialDelayString = "${workbench.todo-series.poll-ms:30000}")
     void tick() {
         try (var identity = AuditSystemContext.open("周期待办生成任务")) {

@@ -8,6 +8,12 @@
     @update:show="!$event && close()"
   >
     <n-drawer-content :title="title" :closable="!saving && !reloading">
+      <DeniedSubmission
+        v-if="denied"
+        menu="InstitutionView"
+        :action="record ? 'InstitutionEdit' : 'InstitutionCreate'"
+        @restored="denied = false"
+      />
       <n-alert v-if="stale" type="warning" class="mb-16">
         {{ t('机构档案已更新。重新载入后会替换当前表单。') }}
         <NButton text :loading="reloading" @click="reload">
@@ -53,7 +59,7 @@
           <NButton :disabled="saving || reloading" @click="close">
             {{ t('取消') }}
           </NButton>
-          <NButton type="primary" :loading="saving" :disabled="stale || reloading" @click="save">
+          <NButton type="primary" :loading="saving" :disabled="denied || stale || reloading" @click="save">
             {{ t('保存') }}
           </NButton>
         </n-space>
@@ -67,7 +73,9 @@ import type { FormInst, FormItemRule } from 'naive-ui'
 import type { Institution, InstitutionOptions } from './api'
 import { NButton } from 'naive-ui'
 import { computed, onBeforeUnmount, ref } from 'vue'
+import DeniedSubmission from '@/components/common/DeniedSubmission.vue'
 import { t } from '@/i18n'
+import { permissionDenied } from '@/utils/http/permission'
 import api from './api'
 import { fieldLabel, fieldLength, institutionDraft, institutionEnums, institutionSelectOptions, institutionTexts, institutionWrite } from './model'
 
@@ -89,6 +97,7 @@ const formRef = ref<FormInst>()
 const record = ref(props.initial)
 const form = ref(institutionDraft(record.value))
 const saving = ref(false)
+const denied = ref(false)
 const stale = ref(false)
 const reloading = ref(false)
 const title = computed(() => t(record.value ? '编辑机构' : '新增机构'))
@@ -120,7 +129,7 @@ function close() {
 }
 
 async function save() {
-  if (saving.value || stale.value || reloading.value || !formRef.value)
+  if (denied.value || saving.value || stale.value || reloading.value || !formRef.value)
     return
   saving.value = true
   try {
@@ -134,7 +143,9 @@ async function save() {
     emit('saved', initial === null)
   }
   catch (error) {
-    if (record.value && error && typeof error === 'object' && 'code' in error && error.code === 409)
+    if (permissionDenied(error))
+      denied.value = true
+    else if (record.value && error && typeof error === 'object' && 'code' in error && error.code === 409)
       stale.value = true
   }
   finally {

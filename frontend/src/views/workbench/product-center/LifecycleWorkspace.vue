@@ -2,19 +2,19 @@
   <n-spin :show="loading">
     <n-alert v-if="loadError" type="error">
       {{ loadError }}
-      <n-button text class="ml-8" @click="load">
+      <n-button text class="ml-8" @click="load()">
         {{ t('重试') }}
       </n-button>
     </n-alert>
-    <template v-else-if="view">
+    <div v-else-if="view" class="workspace-panel">
       <header class="workspace-heading">
         <div class="heading-name">
           <h2>{{ view.product.name }}</h2>
-          <LifecycleStatus :status="view.product.status" :label="t(productStatusLabels[view.product.status] || view.product.status)" />
+          <LifecycleStatus :status="view.product.status" />
           <span class="workspace-code">{{ view.product.code }}</span>
         </div>
         <n-space :size="8">
-          <n-button size="small" :loading="loading" :disabled="busy" @click="load">
+          <n-button size="small" :loading="loading" :disabled="busy" @click="refreshView">
             {{ t('刷新') }}
           </n-button>
           <n-button v-if="!readonly" size="small" :disabled="busy" @click="emit('preview', activeNode?.key, activeOperation)">
@@ -25,22 +25,27 @@
 
       <div class="lifecycle-layout">
         <nav class="lifecycle-nav" :data-density="appStore.tableSize" :aria-label="t('业务节点')">
-          <button
-            v-for="{ node, depth } in tree" :key="node.key"
-            class="nav-row" :class="{ child: depth === 1, selected: node.key === activeNode?.key }"
-            type="button" :data-status="node.status" :aria-current="node.key === activeNode?.key ? 'page' : undefined" :disabled="busy"
-            @click="select(node.key)"
-          >
-            <span class="nav-label">
-              <i class="lifecycle-icon node-icon" :class="node.kind === 'GROUP' ? 'i-fe:folder' : 'i-fe:document'" aria-hidden="true" />
-              <span>{{ node.title }}</span>
-            </span>
-            <LifecycleStatus :status="node.status" size="tiny" />
-            <span v-if="node.currentRoleNames?.length" class="nav-role role-label">
-              <i class="lifecycle-icon role-icon i-fe:users" aria-hidden="true" />
-              <span>{{ node.currentRoleNames.join('、') }}</span>
-            </span>
-          </button>
+          <template v-for="{ node, depth } in tree" :key="node.key">
+            <n-button v-if="node.kind === 'GROUP'" text size="small" class="group-toggle" :aria-expanded="!collapsed.includes(node.key)" @click="toggleGroup(node.key)">
+              {{ t(collapsed.includes(node.key) ? '展开子节点' : '收起子节点') }} · {{ node.title }}
+            </n-button>
+            <button
+              v-show="!node.parentKey || !collapsed.includes(node.parentKey)"
+              class="nav-row" :class="{ child: depth === 1, selected: node.key === activeNode?.key }"
+              type="button" :data-status="node.status" :aria-current="node.key === activeNode?.key ? 'page' : undefined" :disabled="busy"
+              @click="select(node.key)"
+            >
+              <span class="nav-label">
+                <i class="lifecycle-icon node-icon" :class="node.kind === 'GROUP' ? 'i-fe:folder' : 'i-fe:document'" aria-hidden="true" />
+                <span>{{ node.title }}</span>
+              </span>
+              <LifecycleStatus :status="node.status" size="tiny" />
+              <span v-if="node.currentRoleNames?.length" class="nav-role role-label">
+                <i class="lifecycle-icon role-icon i-fe:users" aria-hidden="true" />
+                <span>{{ node.currentRoleNames.join('、') }}</span>
+              </span>
+            </button>
+          </template>
         </nav>
 
         <div class="workspace-content">
@@ -67,9 +72,39 @@
             </li>
           </ol>
 
+          <n-alert v-if="headingStatus === 'PENDING_EFFECT'" type="info" class="mb-10">
+            {{ t('审批已完成，商品资料以实际生效结果为准。') }}
+            <n-button text :disabled="busy" @click="refreshView">
+              {{ t('刷新生效状态') }}
+            </n-button>
+          </n-alert>
           <n-alert v-if="message" :type="message.type" class="mb-10" closable @close="message = null">
             {{ message.text }}
           </n-alert>
+          <n-alert v-if="conflict" type="warning" class="mb-10">
+            {{ t('数据已变化，请刷新后重试') }}
+            <n-button text :disabled="busy" @click="refreshView">
+              {{ t('重新加载') }}
+            </n-button>
+          </n-alert>
+          <n-alert v-if="skuError" type="error" class="mb-10">
+            {{ skuError }}
+            <n-button text :disabled="busy || loadingSkus" @click="readSkus()">
+              {{ t('重试') }}
+            </n-button>
+          </n-alert>
+          <p v-if="operationSkuId && !skuError" role="status" class="mb-10">
+            {{ t('当前售价') }} ·
+            <template v-if="loadingSkus">
+              {{ t('加载中') }}
+            </template>
+            <template v-else-if="operationPrice">
+              {{ operationPrice.amount }} {{ operationPrice.currency }} · {{ operationPrice.priceType }}
+            </template>
+            <template v-else>
+              {{ t('未找到该价格类型和币种的现价') }}
+            </template>
+          </p>
           <n-alert v-if="!readonly && view.blockReason && !canStart" type="info" class="mb-10">
             {{ view.blockReason }}
           </n-alert>
@@ -77,11 +112,17 @@
           <form v-if="canStart && kind" class="workspace-form" @submit.prevent="startOperation">
             <n-form label-placement="left" label-align="left" :label-width="90" :disabled="busy">
               <n-form-item v-if="kind === 'REPRICE'" :label="t('销售规格')" required>
-                <n-select v-model:value="skuId" clearable filterable :loading="loadingSkus" :options="skuChoices" :aria-label="t('销售规格')" @update:value="selectSku" />
+                <n-select :value="skuId" clearable filterable :loading="loadingSkus" :options="skuOptions" :aria-label="t('销售规格')" @update:value="selectSku" />
+              </n-form-item>
+              <n-form-item v-if="prices.length > 1" :label="t('选择现价')">
+                <n-select :value="currentPrice ? prices.indexOf(currentPrice) : null" :options="priceOptions" :aria-label="t('选择现价')" @update:value="selectPrice" />
               </n-form-item>
               <n-form-item v-if="currentPrice" :label="t('当前售价')">
                 {{ currentPrice.amount }} {{ currentPrice.currency }}
               </n-form-item>
+              <p v-else-if="skuId && !skuError && !loadingSkus" class="mb-10">
+                {{ t('未找到该价格类型和币种的现价') }}
+              </p>
               <n-form-item :label="t(kind === 'DELIST' ? '下架原因' : '调价原因')" required>
                 <n-input v-model:value="reason" :input-props="{ 'aria-label': t('申请原因') }" :maxlength="500" placeholder="" />
               </n-form-item>
@@ -91,7 +132,10 @@
                 </n-checkbox>
               </n-form-item>
             </n-form>
-            <LifecycleFields v-if="operationFields.length" :fields="operationFields" :values="values" :disabled="busy" class="mb-12" @change="change" />
+            <LifecycleFields v-if="operationFields.length" :key="`operation-fields-${fieldKey}`" :fields="operationFields" :values="draftValues" :disabled="busy" class="mb-12" @change="change" @finish="finishBasis" />
+            <n-alert v-if="issue && values.pcl_next_price != null" type="warning" class="mb-10">
+              {{ issue }}
+            </n-alert>
             <div class="button-bar">
               <n-button attr-type="submit" type="primary" :loading="busy" :disabled="!startValid">
                 {{ t('提交审批') }}
@@ -146,9 +190,10 @@
             <h4>{{ t('运维申请') }}</h4>
             <div class="table-wrap">
               <n-table :size="appStore.tableSize" :bordered="false">
-                <thead><tr><th>{{ t('业务节点') }}</th><th>{{ t('状态') }}</th><th>{{ t('申请原因') }}</th><th>{{ t('发起时间') }}</th></tr></thead>
+                <thead><tr><th>{{ t('申请 ID') }}</th><th>{{ t('业务节点') }}</th><th>{{ t('状态') }}</th><th>{{ t('申请原因') }}</th><th>{{ t('发起时间') }}</th></tr></thead>
                 <tbody>
                   <tr v-for="operation in view.operations" :key="operation.id" :class="{ 'operation-selected': operation.id === activeOperation }">
+                    <td>{{ operation.id }}</td>
                     <td>
                       <n-button text type="primary" :disabled="busy" @click="select(operation.nodeKey, operation.id)">
                         {{ operation.title }}
@@ -176,7 +221,7 @@
               <n-button v-if="view.task?.rejectTargets.length" type="error" secondary :disabled="busy" @click="openAction('reject')">
                 {{ t('驳回补正') }}
               </n-button>
-              <n-button attr-type="submit" type="primary" :loading="busy">
+              <n-button attr-type="submit" type="primary" :loading="busy" :disabled="conflict">
                 {{ t(view.task?.rejectTargets.length ? '通过审批' : '提交并推进') }}
               </n-button>
             </div>
@@ -191,11 +236,20 @@
           </div>
         </div>
       </div>
-    </template>
+    </div>
   </n-spin>
 
-  <n-modal v-if="pending" :show="true" preset="card" :title="t(actionTitles[pending])" :mask-closable="!busy" :closable="!busy" style="width: min(460px, calc(100vw - 24px))" @update:show="!$event && (pending = null)">
-    <n-form label-placement="left" label-align="left" :label-width="92" @submit.prevent="confirmAction">
+  <n-modal v-if="pending" :show="true" preset="card" :title="t(actionTitles[pending])" :mask-closable="!busy" :closable="!busy" style="width: min(460px, calc(100vw - 24px))" @update:show="!$event && dismissAction()">
+    <n-alert v-if="hasEdits" type="warning" class="mb-12">
+      {{ t('此操作会放弃未提交的表单内容、意见和附件修改。') }}
+    </n-alert>
+    <n-alert v-if="conflict" type="warning">
+      {{ t('数据已变化，请刷新后重试') }}
+      <n-button text :disabled="busy" @click="refreshView">
+        {{ t('重新加载') }}
+      </n-button>
+    </n-alert>
+    <n-form label-placement="left" label-align="left" :label-width="92" :disabled="busy" @submit.prevent="confirmAction">
       <n-form-item v-if="pending === 'reject'" :label="t('目标节点')" required>
         <n-select v-model:value="target" :options="targetOptions" :aria-label="t('目标节点')" />
       </n-form-item>
@@ -203,10 +257,10 @@
         <n-input v-model:value="actionReason" type="textarea" :input-props="{ 'aria-label': t('原因') }" :maxlength="500" />
       </n-form-item>
       <n-space justify="end">
-        <n-button :disabled="busy" @click="pending = null">
+        <n-button :disabled="busy" @click="dismissAction">
           {{ t('取消') }}
         </n-button>
-        <n-button attr-type="submit" type="primary" :loading="busy" :disabled="!actionValid">
+        <n-button attr-type="submit" type="primary" :loading="busy" :disabled="conflict || !actionValid">
           {{ t('确认') }}
         </n-button>
       </n-space>
@@ -217,17 +271,20 @@
 <script setup lang="ts">
 import type { FileRef, FlowAction, LifecycleField, LifecycleView, RecordChanges, Sku, Value, Values } from './lifecycle-model'
 import { useThemeVars } from 'naive-ui'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, toRaw, watch } from 'vue'
+import { focusCancel, uncertainWrite } from '@/composables/useConfirmAction'
+import { canLeaveEditor, confirmDiscard, useDirtyGuard } from '@/composables/useDirtyGuard'
 import { t } from '@/i18n'
 import { useAppStore } from '@/store'
 import { formatDateTime } from '@/utils'
 import { downloadBlob } from '@/utils/downloadBlob'
 import { newWorkbenchKey, workbenchError } from '../model'
 import { lifecycleApi } from './lifecycle-api'
-import { arrangeLifecycle, fieldPatch, historyStepDetails, operationKind, productStatusLabels, statusLabel } from './lifecycle-model'
+import { arrangeLifecycle, fieldPatch, historyStepDetails, operationKind, statusLabel } from './lifecycle-model'
 import LifecycleFields from './LifecycleFields.vue'
 import LifecycleRecords from './LifecycleRecords.vue'
 import LifecycleStatus from './LifecycleStatus.vue'
+import { activePrices, newPriceDraft, priceDelta, priceIssue } from './reprice'
 
 type WorkflowAction = 'reject' | 'cancel' | 'recall'
 const props = defineProps<{ id: string, nodeKey?: string, operationId?: string, readonly?: boolean }>()
@@ -242,12 +299,20 @@ const historyRows = computed(() => view.value?.history.map(record => ({
 })) ?? [])
 const selection = ref<{ nodeKey?: string, operationId?: string }>({})
 const values = ref<Values>({})
+const basisEdit = ref<{ code: string, value: Value }>()
+const draftValues = computed(() => basisEdit.value
+  ? { ...values.value, [basisEdit.value.code]: basisEdit.value.value }
+  : values.value)
+const conflict = ref(false)
 const records = ref<RecordChanges>({})
 const initialValues = ref<Values>({})
 const initialRecord = ref<RecordChanges>({})
 const loading = ref(false)
-const busy = ref(false)
+const writing = ref(false)
+const reviewing = ref(false)
+const busy = computed(() => writing.value || loading.value || reviewing.value)
 const loadingSkus = ref(false)
+const skuError = ref('')
 const loadError = ref('')
 const message = ref<{ type: 'success' | 'error', text: string } | null>(null)
 const opinion = ref('')
@@ -262,10 +327,17 @@ let latestLoad = 0
 let requestKey = newWorkbenchKey()
 let lastRequest = ''
 
+const collapsed = ref<string[]>([])
+function toggleGroup(key: string) {
+  collapsed.value = collapsed.value.includes(key)
+    ? collapsed.value.filter(item => item !== key)
+    : [...collapsed.value, key]
+}
 const tree = computed(() => arrangeLifecycle(view.value?.nodes ?? []))
 const activeNode = computed(() => view.value?.nodes.find(node => node.key === view.value?.selectedNodeKey))
 const activeOperation = computed(() => selection.value.operationId)
-const headingStatus = computed(() => view.value?.operations.find(row => row.id === activeOperation.value)?.status ?? activeNode.value?.status)
+const selectedOperation = computed(() => view.value?.operations.find(row => row.id === activeOperation.value))
+const headingStatus = computed(() => selectedOperation.value?.status ?? activeNode.value?.status)
 const headingRoleNames = computed(() => {
   if (view.value?.operationKind && view.value.flowInstanceId) {
     const step = view.value.steps.find(step => step.status === 'ACTIVE' || step.status === 'WAITING_ASSIGNMENT')
@@ -282,15 +354,42 @@ const terminal = computed(() => view.value?.product.status === 'DELISTED')
 const canHandle = computed(() => !props.readonly && !terminal.value && Boolean(view.value?.task))
 const canStart = computed(() => !props.readonly && !terminal.value && Boolean(view.value?.canStartOperation && !view.value.task && !activeOperation.value))
 const recordPermissions = computed(() => view.value?.recordPermissions ?? [])
-const startValid = computed(() => Boolean(reason.value.trim() && (kind.value === 'DELIST'
-  ? confirmed.value
-  : skuId.value && Number(values.value.pcl_next_price) > 0)))
+const fieldKey = ref(0)
+const issue = computed(() => {
+  if (kind.value === 'REPRICE' && skuId.value)
+    return priceIssue(values.value)
+  return ''
+})
 const actionValid = computed(() => pending.value === 'recall' || Boolean(actionReason.value.trim() && (pending.value !== 'reject' || target.value)))
 const skuChoices = computed(() => skus.value.filter(item => item.availableForReprice ?? (!item.status || item.status === 'ACTIVE')).map(sku => ({
   label: [sku.code, sku.specification].filter(Boolean).join(' · '),
   value: String(sku.id),
 })))
-const currentPrice = computed(() => skus.value.find(sku => String(sku.id) === skuId.value)?.prices?.find(price => !price.validTo && price.priceType === values.value.pcl_price_type && price.currency === values.value.pcl_currency))
+const selectedLabel = ref('')
+// 已失效的原规格仍需显示名称，但不可再次选中或据此提交。
+const skuOptions = computed(() => {
+  if (!skuId.value || skuChoices.value.some(option => option.value === skuId.value))
+    return skuChoices.value
+  return [
+    { value: skuId.value, label: selectedLabel.value, disabled: true },
+    ...skuChoices.value,
+  ]
+})
+const selectedSku = computed(() => skus.value.find(sku => String(sku.id) === skuId.value && skuChoices.value.some(option => option.value === skuId.value)))
+const prices = computed(() => activePrices(selectedSku.value))
+const priceOptions = computed(() => prices.value.map((price, i) => ({ label: `${price.priceType} · ${price.amount} ${price.currency}`, value: i })))
+const currentPrice = computed(() => prices.value.find(price => price.priceType === values.value.pcl_price_type && price.currency === values.value.pcl_currency))
+// 在途申请会锁定对应规格。读取生效价时不能使用只包含可发起规格的列表。
+const operationSkuId = computed(() => kind.value === 'REPRICE' && selectedOperation.value?.nodeKey === activeNode.value?.key
+  && initialValues.value.pcl_price_type && initialValues.value.pcl_currency
+  ? selectedOperation.value?.skuId
+  : undefined)
+const operationPrice = computed(() => {
+  const sku = skus.value.find(item => item.id === operationSkuId.value)
+  const { pcl_price_type: type, pcl_currency: currency } = initialValues.value
+  return activePrices(sku).find(item => item.priceType === type && item.currency === currency)
+})
+
 const targetOptions = computed(() => (view.value?.task?.rejectTargets ?? []).map(code => ({
   value: code,
   label: stepTitle(code),
@@ -327,87 +426,219 @@ const operationFields = computed(() => {
   const seen = new Set(configured.map(field => field.code))
   return kind.value === 'REPRICE'
     ? [
-        ...configured,
+        // 固定字段只在发起申请时可填写。审批中的表单直接使用服务端权限。
+        ...configured.map(field => standardPriceFields.some(item => item.code === field.code)
+          ? { ...field, editable: true, required: true }
+          : field),
         ...standardPriceFields.filter(field => !seen.has(field.code)),
       ]
     : configured
+})
+
+const requiredFieldsValid = computed(() => operationFields.value.every((field) => {
+  if (!field.required || !field.editable)
+    return true
+  const value = values.value[field.code]
+  return value != null && (Array.isArray(value)
+    ? value.length > 0
+    : !!String(value).trim())
+}))
+const startValid = computed(() => {
+  if (busy.value || conflict.value || basisEdit.value || issue.value || !reason.value.trim() || !requiredFieldsValid.value)
+    return false
+  return kind.value === 'DELIST'
+    ? confirmed.value
+    : !loadingSkus.value && !skuError.value && !!selectedSku.value
 })
 
 function stepTitle(key: string | null) {
   return view.value?.steps.find(step => step.key === key)?.title || key || '—'
 }
 
-async function load() {
-  const current = ++latestLoad
-  loading.value = true
-  loadError.value = ''
+const priceBaseline = ref<Values>({})
+const hasEdits = computed(() => !props.readonly && !!view.value && (!!skuId.value || !!reason.value
+  || confirmed.value || !!opinion.value || JSON.stringify(values.value) !== JSON.stringify(initialValues.value)
+  || JSON.stringify(records.value) !== JSON.stringify(initialRecord.value)))
+useDirtyGuard(() => hasEdits.value || !!(pending.value && actionReason.value), () => writing.value || reviewing.value)
+
+async function readSkus() {
+  const current = latestLoad
+  loadingSkus.value = true
+  skuError.value = ''
   try {
-    const { data } = await lifecycleApi.view(props.id, selection.value)
-    if (current !== latestLoad)
-      return
-    view.value = data
-    const collected = Object.fromEntries(data.fields.map(field => [field.code, field.value]))
-    initialValues.value = collected
-    values.value = { ...collected }
-    initialRecord.value = structuredClone(data.records ?? data.recordChanges ?? {})
-    records.value = structuredClone(data.records ?? data.recordChanges ?? {})
-    opinion.value = ''
-    if (canStart.value && kind.value === 'REPRICE') {
-      for (const field of standardPriceFields) {
-        values.value[field.code] ??= field.value
-      }
-      loadingSkus.value = true
-      try {
-        const response = await lifecycleApi.skus(props.id)
-        if (current === latestLoad)
-          skus.value = response.data
-      }
-      catch (failure) {
-        if (current === latestLoad) {
-          message.value = {
-            type: 'error',
-            text: workbenchError(failure, t('加载销售规格失败')),
-          }
-        }
-      }
-      finally {
-        if (current === latestLoad)
-          loadingSkus.value = false
-      }
+    const { data } = await lifecycleApi.skus(props.id)
+    if (current === latestLoad) {
+      skus.value = data
+      if (skuId.value && !selectedSku.value)
+        skuError.value = t('该规格已不可调价，请重新选择。')
     }
   }
   catch (failure) {
     if (current === latestLoad)
-      loadError.value = workbenchError(failure, t('加载商品失败'))
+      skuError.value = workbenchError(failure, t('加载销售规格失败'))
   }
   finally {
     if (current === latestLoad)
-      loading.value = false
+      loadingSkus.value = false
   }
 }
-function select(nodeKey?: string, operationId?: string) {
-  selection.value = { nodeKey, operationId }
-  skuId.value = null
-  skus.value = []
-  reason.value = ''
-  confirmed.value = false
-  message.value = null
-  void load()
+
+async function refreshView() {
+  if (props.readonly || await canLeaveEditor())
+    await load()
 }
-watch(() => [props.id, props.nodeKey, props.operationId] as const, ([, nodeKey, operationId]) => select(nodeKey, operationId), { immediate: true })
+
+// 先读候选节点，失败时原草稿仍可编辑。
+async function load(next = selection.value, submitted = false) {
+  const current = ++latestLoad
+  loading.value = true
+  loadingSkus.value = false
+  loadError.value = ''
+  try {
+    const { data } = await lifecycleApi.view(props.id, next)
+    if (current !== latestLoad)
+      return
+    basisEdit.value = undefined
+    conflict.value = false
+    selection.value = next
+    view.value = data
+    skuId.value = null
+    skus.value = []
+    reason.value = ''
+    confirmed.value = false
+    opinion.value = ''
+    pending.value = null
+    if (!submitted)
+      message.value = null
+    lastRequest = ''
+    requestKey = newWorkbenchKey()
+    const collected = Object.fromEntries(data.fields.map(field => [field.code, field.value]))
+    const reprice = canStart.value && kind.value === 'REPRICE'
+    const initial = reprice
+      ? newPriceDraft(collected)
+      : collected
+    initialValues.value = initial
+    values.value = structuredClone(initial)
+    priceBaseline.value = { ...initial }
+    initialRecord.value = structuredClone(data.records ?? data.recordChanges ?? {})
+    records.value = structuredClone(data.records ?? data.recordChanges ?? {})
+    skuError.value = ''
+    if (reprice || operationSkuId.value)
+      await readSkus()
+  }
+  catch (failure) {
+    if (current !== latestLoad)
+      return
+    if (view.value) {
+      message.value = {
+        type: 'error',
+        text: t('读取失败，仍在编辑原节点。请重试。'),
+      }
+    }
+    else {
+      loadError.value = submitted
+        ? t('已提交，最新状态读取失败')
+        : workbenchError(failure, t('加载商品失败'))
+    }
+  }
+  finally {
+    if (current === latestLoad) {
+      loadingSkus.value = false
+      loading.value = false
+    }
+  }
+}
+async function select(nodeKey?: string, operationId?: string) {
+  if (busy.value || (nodeKey === activeNode.value?.key && operationId === activeOperation.value))
+    return
+  if (props.readonly || await canLeaveEditor())
+    await load({ nodeKey, operationId })
+}
+let inactive = false
+function loadRequested() {
+  if (!inactive)
+    void load({ nodeKey: props.nodeKey, operationId: props.operationId })
+}
+watch(() => [props.id, props.nodeKey, props.operationId] as const, loadRequested, { immediate: true })
+onDeactivated(() => {
+  inactive = true
+  latestLoad++
+  view.value = null
+})
+onActivated(() => {
+  if (inactive) {
+    inactive = false
+    loadRequested()
+  }
+})
 onBeforeUnmount(() => {
   latestLoad++
 })
 
+async function replacePriceBasis(update: Values) {
+  if (busy.value)
+    return
+  const generation = latestLoad
+  if (values.value.pcl_next_price != null) {
+    reviewing.value = true
+    const discard = await confirmDiscard(t('更改价格类型或币种将清空已填写的新价格。'))
+    reviewing.value = false
+    if (!discard || generation !== latestLoad) {
+      fieldKey.value++
+      return
+    }
+  }
+  values.value = {
+    ...values.value,
+    ...update,
+    pcl_next_price: null,
+  }
+}
 function change(code: string, value: Value) {
+  if (canStart.value && kind.value === 'REPRICE' && ['pcl_price_type', 'pcl_currency'].includes(code)) {
+    if (values.value.pcl_next_price != null)
+      basisEdit.value = { code, value }
+    else
+      values.value[code] = value
+    return
+  }
   values.value[code] = value
 }
-function selectSku(id: string | null) {
-  const activePrice = skus.value.find(sku => String(sku.id) === id)?.prices?.find(price => !price.validTo)
-  if (activePrice) {
-    change('pcl_price_type', activePrice.priceType)
-    change('pcl_currency', activePrice.currency)
+function finishBasis(code: string) {
+  if (basisEdit.value?.code !== code)
+    return
+  const { value } = basisEdit.value
+  basisEdit.value = undefined
+  if (values.value[code] !== value)
+    void replacePriceBasis({ [code]: value })
+}
+function selectPrice(index: number) {
+  const price = prices.value[index]
+  if (price && price !== currentPrice.value)
+    void replacePriceBasis({ pcl_price_type: price.priceType, pcl_currency: price.currency })
+}
+async function selectSku(id: string | null) {
+  if (id === skuId.value || busy.value || loadingSkus.value)
+    return
+  const generation = latestLoad
+  if (reason.value || Object.keys(fieldPatch(priceBaseline.value, values.value, operationFields.value.map(field => field.code))).length) {
+    reviewing.value = true
+    const discard = await confirmDiscard(t('切换销售规格将清除新价格、调价原因和本次填写的申请字段。'))
+    reviewing.value = false
+    if (!discard || generation !== latestLoad)
+      return
   }
+  if (id && !skuChoices.value.some(option => option.value === id)) {
+    await readSkus()
+    return
+  }
+  skuError.value = ''
+  selectedLabel.value = skuChoices.value.find(option => option.value === id)?.label ?? ''
+  skuId.value = id
+  reason.value = ''
+  values.value = newPriceDraft(initialValues.value, selectedSku.value)
+  priceBaseline.value = { ...values.value }
+  fieldKey.value++
 }
 function keyFor(request: unknown) {
   const signature = JSON.stringify(request)
@@ -417,28 +648,33 @@ function keyFor(request: unknown) {
   return requestKey
 }
 async function mutate(callback: () => Promise<void>, success: string) {
-  if (busy.value)
+  if (busy.value || conflict.value || !view.value)
     return
-  busy.value = true
+  writing.value = true
   message.value = null
   try {
     await callback()
-    lastRequest = ''
-    requestKey = newWorkbenchKey()
     message.value = {
       type: 'success',
       text: t(success),
     }
-    await load()
+    view.value = null
+    await load(selection.value, true)
   }
   catch (failure) {
+    if ((failure as { code?: number })?.code === 409) {
+      conflict.value = true
+      return
+    }
     message.value = {
       type: 'error',
-      text: workbenchError(failure, t('办理失败')),
+      text: uncertainWrite(failure)
+        ? t('操作结果待核实，请刷新后核对，避免重复操作。')
+        : workbenchError(failure, t('办理失败')),
     }
   }
   finally {
-    busy.value = false
+    writing.value = false
   }
 }
 async function submit() {
@@ -477,7 +713,10 @@ async function startOperation() {
   const fields = Object.fromEntries(operationFields.value.filter(field => field.editable).flatMap(field => values.value[field.code] == null
     ? []
     : [
-        [field.code, values.value[field.code]],
+        [
+          field.code,
+          toRaw(values.value[field.code]),
+        ],
       ]))
   const payload = {
     actionCode: node.key,
@@ -486,7 +725,40 @@ async function startOperation() {
     confirmed: kind.value === 'DELIST'
       ? confirmed.value
       : undefined,
-    fields,
+    fields: structuredClone(fields),
+  }
+  if (kind.value === 'REPRICE') {
+    const generation = latestLoad
+    reviewing.value = true
+    await readSkus()
+    if (generation !== latestLoad || skuError.value || !selectedSku.value) {
+      reviewing.value = false
+      return
+    }
+    const price = currentPrice.value
+    const currency = fields.pcl_currency
+    const summary = [
+      view.value?.product.name,
+      skuChoices.value.find(option => option.value === skuId.value)?.label,
+      fields.pcl_price_type,
+      `${price?.amount ?? '—'} → ${fields.pcl_next_price} ${currency}`,
+      priceDelta(price?.amount, fields.pcl_next_price),
+      payload.reason,
+    ].join(' · ')
+    const accepted = await new Promise<boolean>((resolve) => {
+      window.$dialog.warning({
+        ...focusCancel(),
+        title: t('确认提交调价申请'),
+        content: summary,
+        positiveText: t('提交审批'),
+        negativeText: t('继续编辑'),
+        onPositiveClick: () => resolve(true),
+        onAfterLeave: () => resolve(false),
+      })
+    })
+    reviewing.value = false
+    if (!accepted || generation !== latestLoad || !startValid.value)
+      return
   }
   await mutate(async () => {
     const response = await lifecycleApi.startOperation(props.id, {
@@ -498,6 +770,10 @@ async function startOperation() {
       operationId: String(response.data.id),
     }
   }, '已提交审批')
+}
+async function dismissAction() {
+  if (!busy.value && (!actionReason.value || await confirmDiscard(t('关闭将丢失已填写的原因。'))))
+    pending.value = null
 }
 function openAction(action: WorkflowAction) {
   pending.value = action
@@ -538,7 +814,7 @@ async function uploadFile(code: string, file: File) {
     }
     return
   }
-  busy.value = true
+  writing.value = true
   try {
     const { data } = await lifecycleApi.upload(String(instance), String(task), code, file)
     const existing = values.value[code]
@@ -553,7 +829,7 @@ async function uploadFile(code: string, file: File) {
       text: workbenchError(failure, t('上传附件失败')),
     }
   }
-  finally { busy.value = false }
+  finally { writing.value = false }
 }
 async function downloadFile(file: FileRef) {
   const instance = view.value?.flowInstanceId
@@ -607,6 +883,12 @@ async function downloadFile(file: FileRef) {
 }
 .lifecycle-nav[data-density='large'] {
   --node-row-height: 40px;
+}
+.group-toggle {
+  max-width: 100%;
+  min-height: 32px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .nav-row {
   display: grid;
@@ -744,7 +1026,10 @@ async function downloadFile(file: FileRef) {
 .operation-selected {
   background: #8882;
 }
-@media (max-width: 650px) {
+.workspace-panel {
+  container-type: inline-size;
+}
+@container (max-width: 720px) {
   .lifecycle-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
@@ -754,7 +1039,9 @@ async function downloadFile(file: FileRef) {
     border-bottom: 1px solid #8884;
     padding: 0 0 8px;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-height: 32vh;
+    overflow: auto;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

@@ -36,6 +36,15 @@ import me.lendev.flow.workbench.todo.entity.TodoInstance;
 public interface TodoMapper extends BaseMapper<TodoInstance> {
 
     /**
+     * 与详情的 requireVisible 一致，仅返回本人负责或拥有的待办 ID。
+     */
+    default List<Long> visibleIds(List<Long> ids, int viewer) {
+        return selectObjectListByQueryAs(QueryWrapper.create().select(TODO_INSTANCE.ID).from(TODO_INSTANCE)
+                .where(TODO_INSTANCE.ID.in(ids)).and(TODO_INSTANCE.ASSIGNEE_USER_ID.eq(viewer)
+                        .or(TODO_INSTANCE.OWNER_USER_ID.eq(viewer))), Long.class);
+    }
+
+    /**
      * 普通读取待办并联表补充市场编码，不存在时返回 null。
      */
     default TodoRow find(long id) {

@@ -1,16 +1,18 @@
 <template>
-  <div ref="cell" class="table-actions" :class="{ 'table-actions--tiny': size === 'tiny' }" @click.stop>
+  <div v-if="actions.length" ref="cell" class="table-actions" role="group" :aria-label="rowLabel ? t('{0} 的操作', rowLabel) : t('操作')" :class="{ 'table-actions--tiny': size === 'tiny' }" @click.stop>
     <div v-if="dropdown !== true" ref="buttons" class="table-actions__buttons" :class="{ 'table-actions__buttons--hidden': useDropdown }">
-      <NTooltip v-for="action in actions" :key="action.key" :disabled="!iconOnly">
+      <NTooltip v-for="action in actions" :key="action.key" :disabled="!iconOnly && !(action.disabled && action.disabledReason)">
         <template #trigger>
           <NButton
             :size="size"
             :type="action.type"
             :secondary="action.secondary"
-            :disabled="action.disabled"
+            :disabled="action.loading || (action.disabled && !action.disabledReason)"
+            :aria-disabled="action.disabled || action.loading || undefined"
+            :title="action.disabled ? action.disabledReason : undefined"
             :loading="action.loading"
-            :aria-label="iconOnly ? action.label : undefined"
-            @click="action.onClick?.()"
+            :aria-label="action.disabled && action.disabledReason ? `${action.label} · ${action.disabledReason}` : iconOnly ? action.label : undefined"
+            @click="selectAction(action.key)"
           >
             <template v-if="action.icon" #icon>
               <i class="table-actions__icon" :class="action.icon" />
@@ -18,7 +20,7 @@
             {{ iconOnly ? '' : action.label }}
           </NButton>
         </template>
-        {{ action.label }}
+        {{ action.disabled && action.disabledReason ? action.disabledReason : action.label }}
       </NTooltip>
     </div>
     <NDropdown
@@ -28,7 +30,7 @@
       :options="menuOptions"
       @select="selectAction"
     >
-      <NButton :size="size" secondary :aria-label="t('操作')" :title="t('操作')" aria-haspopup="menu">
+      <NButton :size="size" secondary :aria-label="rowLabel ? t('{0} 的操作', rowLabel) : t('操作')" :title="t('操作')" aria-haspopup="menu">
         <template #icon>
           <i class="table-actions__icon i-fe:more-horizontal" />
         </template>
@@ -41,7 +43,7 @@
 import type { ButtonProps, DropdownOption } from 'naive-ui'
 import { useResizeObserver } from '@vueuse/core'
 import { NButton, NDropdown, NTooltip } from 'naive-ui'
-import { computed, h, onMounted, ref } from 'vue'
+import { computed, h, nextTick, onMounted, ref, watch } from 'vue'
 import { t } from '@/i18n'
 
 interface TableAction {
@@ -51,12 +53,14 @@ interface TableAction {
   type?: ButtonProps['type']
   secondary?: boolean
   disabled?: boolean
+  disabledReason?: string
   loading?: boolean
   onClick?: () => void
 }
 
 const props = withDefaults(defineProps<{
   actions: readonly TableAction[]
+  rowLabel?: string
   iconOnly?: boolean
   size?: ButtonProps['size']
   /** 由表格统一控制菜单和列宽时传入，省略时根据单元格宽度自动折叠。 */
@@ -67,6 +71,14 @@ const cell = ref<HTMLDivElement>()
 const buttons = ref<HTMLDivElement>()
 const autoDropdown = ref(false)
 const useDropdown = computed(() => props.dropdown ?? autoDropdown.value)
+
+watch(useDropdown, async (collapsed) => {
+  if (!cell.value?.contains(document.activeElement))
+    return
+  await nextTick()
+  const selector = collapsed ? 'button[aria-haspopup="menu"]' : '.table-actions__buttons button:not(:disabled)'
+  cell.value?.querySelector<HTMLElement>(selector)?.focus()
+})
 
 function updateLayout() {
   if (props.dropdown !== undefined)
@@ -82,7 +94,9 @@ useResizeObserver([cell, buttons], updateLayout)
 
 const menuOptions = computed<DropdownOption[]>(() => props.actions.map(action => ({
   key: action.key,
-  label: action.label,
+  label: action.disabled && action.disabledReason
+    ? `${action.label} · ${action.disabledReason}`
+    : action.label,
   disabled: action.disabled || action.loading,
   icon: action.icon
     ? () => h('i', { class: action.icon })
@@ -110,6 +124,11 @@ function selectAction(key: string) {
 
 .table-actions--tiny .table-actions__icon {
   font-size: var(--n-font-size);
+}
+
+.table-actions__buttons :deep(button[aria-disabled='true']) {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .table-actions__buttons--hidden {

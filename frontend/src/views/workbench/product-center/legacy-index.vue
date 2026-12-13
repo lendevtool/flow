@@ -18,12 +18,13 @@
       <div class="min-h-0 min-w-0 flex flex-col">
         <n-alert v-if="listFailed" type="error" class="mb-12 shrink-0">
           {{ t('加载商品失败') }}
-          <NButton text class="ml-8" @click="refresh">
+          <NButton text class="ml-8" @click="table?.retry()">
             {{ t('重试') }}
           </NButton>
         </n-alert>
         <MeCrud
           ref="table"
+          failure-mode="external"
           :scroll-x="split ? 350 : 920"
           :page-size="20"
           :columns="columns"
@@ -189,7 +190,7 @@ const columns = computed<DataTableColumns<ProductSummary>>(() => {
 onMounted(refresh)
 
 function refresh() {
-  return table.value?.handleSearch(true)
+  return table.value?.refresh()
 }
 
 function changeOpeningMode(value: string) {

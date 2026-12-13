@@ -7,11 +7,14 @@
     </div>
     <n-alert v-if="failed" type="error" class="mb-12 shrink-0">
       {{ t('模板列表加载失败') }}
-      <n-button text @click="table?.handleSearch(true)">
+      <n-button text @click="table?.retry()">
         {{ t('重试') }}
       </n-button>
     </n-alert>
-    <MeCrud ref="table" v-model:query-items="filters" :columns="columns" :get-data="load" :page-size="20" :scroll-x="900" class="min-h-0 flex-1" @update:query-failed="failed = $event">
+    <MeCrud
+      ref="table"
+      v-model:query-items="filters" failure-mode="external" :columns="columns" :get-data="load" :page-size="20" :scroll-x="900" class="min-h-0 flex-1" @update:query-failed="failed = $event"
+    >
       <MeQueryItem :label="t('模板编码或名称')" :label-width="112" :content-width="175">
         <n-input v-model:value="filters.keyword" :input-props="{ 'aria-label': t('模板编码或名称') }" :maxlength="200" clearable />
       </MeQueryItem>
@@ -200,7 +203,7 @@ function openEditor(row: TemplateSummary | null) {
 }
 
 function saved() {
-  void table.value?.handleSearch(true)
+  void table.value?.refresh()
   emit('changed')
 }
 

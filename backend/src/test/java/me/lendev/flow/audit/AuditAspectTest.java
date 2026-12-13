@@ -3,6 +3,8 @@ package me.lendev.flow.audit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.*;
 import java.util.*;
 import javax.sql.DataSource;
@@ -28,7 +30,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,16 +42,18 @@ import tools.jackson.databind.ObjectMapper;
 class AuditAspectTest {
 
     private AnnotationConfigApplicationContext app;
+    private Connection database;
     private JdbcTemplate jdbc;
     private Command command;
     static final List<String> stages = new ArrayList<>();
 
     @BeforeEach
-    void setup() {
+    void setup() throws SQLException {
         app = new AnnotationConfigApplicationContext(Fixture.class);
         jdbc = app.getBean(JdbcTemplate.class);
-        new ResourceDatabasePopulator(new ClassPathResource("db/audit-h2.sql")).execute(app.getBean(DataSource.class));
-        jdbc.execute("DROP TABLE IF EXISTS audit_demo");
+        // 保持内存库存活至本用例结束，事务仍使用各自的连接。
+        database = app.getBean(DataSource.class).getConnection();
+        ScriptUtils.executeSqlScript(database, new ClassPathResource("db/h2.sql"));
         jdbc.execute("CREATE TABLE audit_demo(id BIGINT PRIMARY KEY, v VARCHAR(100))");
         jdbc.update("INSERT INTO audit_demo VALUES (1,'A')");
         command = app.getBean(Command.class);
@@ -57,7 +61,10 @@ class AuditAspectTest {
     }
 
     @AfterEach
-    void close() {
+    void close() throws SQLException {
+        if (database != null) {
+            database.close();
+        }
         app.close();
     }
 
@@ -209,7 +216,7 @@ class AuditAspectTest {
         @Bean
         DataSource dataSource() {
             var ds = new JdbcDataSource();
-            ds.setURL("jdbc:h2:mem:audit_aspect;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
+            ds.setURL("jdbc:h2:mem:audit_aspect;MODE=MySQL;DATABASE_TO_LOWER=TRUE");
             return new FlexDataSource("audit-test", ds);
         }
 

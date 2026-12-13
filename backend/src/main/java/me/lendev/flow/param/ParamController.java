@@ -1,16 +1,23 @@
 package me.lendev.flow.param;
 
 import cn.dev33.satoken.stp.StpUtil;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import java.util.List;
 
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import me.lendev.flow.common.auth.RoleType;
 import me.lendev.flow.common.auth.PermissionCode;
 import me.lendev.flow.common.response.Page;
 import me.lendev.flow.common.response.R;
-import me.lendev.flow.param.domain.*;
+import me.lendev.flow.common.validation.EditRevisions;
+
+import java.util.function.Function;
+
 import me.lendev.flow.param.request.*;
 import me.lendev.flow.param.audit.AuditedParamCacheService;
 import org.springframework.validation.annotation.Validated;
@@ -43,27 +50,27 @@ public class ParamController {
      * 分页查询参数分类，支持按编码、名称或英文名关键字模糊匹配。
      */
     @GetMapping("/groups")
-    public R<Page<ParamGroup>> groups(@Validated ParamPageRequest request) {
+    public R<Page<ParamGroupView>> groups(@Validated ParamPageRequest request) {
         permit(PermissionCode.PARAM_MGT);
-        return R.ok(service.groups(request));
+        return R.ok(page(service.groups(request), ParamGroupView::from));
     }
 
     /**
      * 查询单个参数分类详情，附带创建人/更新人名称。
      */
     @GetMapping("/groups/{id}")
-    public R<ParamGroup> group(@PathVariable Long id) {
+    public R<ParamGroupView> group(@PathVariable Long id) {
         permit(PermissionCode.PARAM_MGT);
-        return R.ok(service.group(id));
+        return R.ok(ParamGroupView.from(service.group(id)));
     }
 
     /**
      * 查询全部参数分类的排序视图，供拖拽排序界面使用。
      */
     @GetMapping("/groups/order")
-    public R<List<ParamGroup>> groupOrder() {
+    public R<List<ParamGroupView>> groupOrder() {
         permit(PermissionCode.PARAM_SORT);
-        return R.ok(service.groupOrder());
+        return R.ok(service.groupOrder().stream().map(ParamGroupView::from).toList());
     }
 
     /**
@@ -80,18 +87,21 @@ public class ParamController {
      * 创建参数分类；编码全局唯一，字段配置由服务端重新校验。
      */
     @PostMapping("/groups")
-    public R<ParamGroup> createGroup(@Validated @RequestBody ParamGroupRequest request) {
+    public R<ParamGroupView> createGroup(@Validated @RequestBody ParamGroupRequest request) {
         permit(PermissionCode.PARAM_CREATE);
-        return R.ok(service.createGroup(request));
+        return R.ok(ParamGroupView.from(service.createGroup(request)));
     }
 
     /**
      * 更新参数分类；编码不可修改，字段配置变更需兼容存量明细数据。
      */
     @PatchMapping("/groups/{id}")
-    public R<ParamGroup> updateGroup(@PathVariable Long id, @Validated @RequestBody ParamGroupRequest request) {
+    @Parameter(name = "expectedRevision", in = ParameterIn.QUERY, description = "打开表单时的版本，严格模式必填",
+            schema = @Schema(type = "integer", format = "int64", minimum = "0"))
+    public R<ParamGroupView> updateGroup(@PathVariable Long id, @Validated @RequestBody ParamGroupRequest request,
+                                         HttpServletRequest http) {
         permit(PermissionCode.PARAM_EDIT);
-        return R.ok(service.updateGroup(id, request));
+        return R.ok(ParamGroupView.from(service.updateGroup(id, request, EditRevisions.parse(http.getParameterValues("expectedRevision")))));
     }
 
     /**
@@ -108,37 +118,39 @@ public class ParamController {
      * 分页查询指定分类下的参数明细，支持关键字模糊匹配。
      */
     @GetMapping("/groups/{groupId}/items")
-    public R<Page<ParamItem>> items(@PathVariable Long groupId, @Validated ParamPageRequest request) {
+    public R<Page<ParamItemView>> items(@PathVariable Long groupId, @Validated ParamPageRequest request) {
         permit(PermissionCode.PARAM_MGT);
-        return R.ok(service.items(groupId, request));
+        return R.ok(page(service.items(groupId, request), ParamItemView::from));
     }
 
     /**
      * 查询单条参数明细；明细不属于该分类时视为不存在。
      */
     @GetMapping("/groups/{groupId}/items/{id}")
-    public R<ParamItem> item(@PathVariable Long groupId, @PathVariable Long id) {
+    public R<ParamItemView> item(@PathVariable Long groupId, @PathVariable Long id) {
         permit(PermissionCode.PARAM_MGT);
-        return R.ok(service.item(groupId, id));
+        return R.ok(ParamItemView.from(service.item(groupId, id)));
     }
 
     /**
      * 创建参数明细；编码在分类内唯一，缺省值按分类字段配置自动补齐。
      */
     @PostMapping("/groups/{groupId}/items")
-    public R<ParamItem> createItem(@PathVariable Long groupId, @Validated @RequestBody ParamItemRequest request) {
+    public R<ParamItemView> createItem(@PathVariable Long groupId, @Validated @RequestBody ParamItemRequest request) {
         permit(PermissionCode.PARAM_CREATE);
-        return R.ok(service.createItem(groupId, request));
+        return R.ok(ParamItemView.from(service.createItem(groupId, request)));
     }
 
     /**
      * 更新参数明细；编码不可修改，槽位类明细会联动校验绑定关系。
      */
     @PatchMapping("/groups/{groupId}/items/{id}")
-    public R<ParamItem> updateItem(@PathVariable Long groupId, @PathVariable Long id,
-                                   @Validated @RequestBody ParamItemRequest request) {
+    @Parameter(name = "expectedRevision", in = ParameterIn.QUERY, description = "打开表单时的版本，严格模式必填",
+            schema = @Schema(type = "integer", format = "int64", minimum = "0"))
+    public R<ParamItemView> updateItem(@PathVariable Long groupId, @PathVariable Long id,
+                                       @Validated @RequestBody ParamItemRequest request, HttpServletRequest http) {
         permit(PermissionCode.PARAM_EDIT);
-        return R.ok(service.updateItem(groupId, id, request));
+        return R.ok(ParamItemView.from(service.updateItem(groupId, id, request, EditRevisions.parse(http.getParameterValues("expectedRevision")))));
     }
 
     /**
@@ -155,9 +167,9 @@ public class ParamController {
      * 查询分类下全部明细的排序视图，供拖拽排序界面使用。
      */
     @GetMapping("/groups/{groupId}/items/order")
-    public R<List<ParamItem>> order(@PathVariable Long groupId) {
+    public R<List<ParamItemView>> order(@PathVariable Long groupId) {
         permit(PermissionCode.PARAM_SORT);
-        return R.ok(service.order(groupId));
+        return R.ok(service.order(groupId).stream().map(ParamItemView::from).toList());
     }
 
     /**
@@ -187,5 +199,12 @@ public class ParamController {
         permit(PermissionCode.PARAM_REFRESH);
         cache.refresh();
         return R.ok();
+    }
+
+    private static <T, V> Page<V> page(Page<T> source, Function<T, V> convert) {
+        var result = new Page<V>();
+        result.setPageData(source.getPageData().stream().map(convert).toList());
+        result.setTotal(source.getTotal());
+        return result;
     }
 }

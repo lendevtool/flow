@@ -1,5 +1,6 @@
 package me.lendev.flow.docgen;
 
+import static com.mybatisflex.core.query.QueryMethods.case_;
 import static me.lendev.flow.docgen.DocGenerationModels.*;
 import static me.lendev.flow.docgen.entity.table.DocGenRecordTableDef.DOC_GEN_RECORD;
 import static me.lendev.flow.docgen.entity.table.DocGenTemplateTableDef.DOC_GEN_TEMPLATE;
@@ -14,7 +15,9 @@ import com.mybatisflex.core.query.QueryWrapper;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import lombok.AllArgsConstructor;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import me.lendev.flow.docgen.entity.DocGenRecord;
 import me.lendev.flow.docgen.entity.DocGenTemplate;
@@ -107,23 +110,60 @@ class DocGenerationRepository {
         records.insert(row);
     }
 
-    void save(DocGenRecord row) {
-        records.update(row, false);
+    /**
+     * 维护任务锁定后只读取判断归属和超时所需的列。
+     */
+    DocGenRecord lockForMaintenance(long id) {
+        return records.selectOneByQuery(QueryWrapper.create()
+                .select(DOC_GEN_RECORD.ID, DOC_GEN_RECORD.TEMPLATE_VERSION_ID, DOC_GEN_RECORD.STATUS,
+                        DOC_GEN_RECORD.CREATED_AT, DOC_GEN_RECORD.OUTPUT_VERSION_ID)
+                .where(DOC_GEN_RECORD.ID.eq(id)).forUpdate());
     }
 
-    Slice<DocGenRecord> history(Actor actor, GenerationQuery filter, LocalDateTime from, LocalDateTime to) {
-        var query = owner(actor);
-        if (filter.templateId() != null) {
-            query.and(DOC_GEN_RECORD.TEMPLATE_VERSION_ID.in(versionScope(filter.templateId()).select(DOC_GEN_VERSION.ID)
-                    .from(DOC_GEN_VERSION)));
-        }
+    int finish(DocGenRecord row) {
+        return records.finish(row);
+    }
+
+    /**
+     * 历史列表只投影输入是否存在，避免读取或解析生成正文。
+     */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    static class GenerationHistoryRow {
+        private Long id;
+        private Long templateId;
+        private Long templateVersionId;
+        private String templateName;
+        private int versionNo;
+        private String status;
+        private String errorCode;
+        private LocalDateTime createdAt;
+        private LocalDateTime finishedAt;
+        private boolean inputPresent;
+    }
+
+    Slice<GenerationHistoryRow> history(Actor actor, GenerationQuery filter, LocalDateTime from, LocalDateTime to) {
+        long total = records.selectCountByQuery(historyFilter(actor, filter, from, to));
+        var query = historyFilter(actor, filter, from, to)
+                .select(DOC_GEN_RECORD.ID, DOC_GEN_VERSION.TEMPLATE_ID, DOC_GEN_RECORD.TEMPLATE_VERSION_ID,
+                        DOC_GEN_TEMPLATE.NAME.as("templateName"), DOC_GEN_VERSION.VERSION_NO, DOC_GEN_RECORD.STATUS,
+                        DOC_GEN_RECORD.ERROR_CODE, DOC_GEN_RECORD.CREATED_AT, DOC_GEN_RECORD.FINISHED_AT,
+                        case_().when(DOC_GEN_RECORD.INPUT_JSON.isNull()).then(0).else_(1).end().as("inputPresent"))
+                .orderBy(DOC_GEN_RECORD.CREATED_AT.desc(), DOC_GEN_RECORD.ID.desc())
+                .limit(offset(filter.pageNo(), filter.pageSize()), filter.pageSize());
+        return new Slice<>(records.selectListByQueryAs(query, GenerationHistoryRow.class), total);
+    }
+
+    private QueryWrapper historyFilter(Actor actor, GenerationQuery filter, LocalDateTime from, LocalDateTime to) {
+        var query = owner(actor).from(DOC_GEN_RECORD)
+                .innerJoin(DOC_GEN_VERSION).on(DOC_GEN_RECORD.TEMPLATE_VERSION_ID.eq(DOC_GEN_VERSION.ID))
+                .innerJoin(DOC_GEN_TEMPLATE).on(DOC_GEN_VERSION.TEMPLATE_ID.eq(DOC_GEN_TEMPLATE.ID));
+        if (filter.templateId() != null) query.and(DOC_GEN_VERSION.TEMPLATE_ID.eq(filter.templateId()));
         if (filter.status() != null) query.and(DOC_GEN_RECORD.STATUS.eq(filter.status()));
         if (from != null) query.and(DOC_GEN_RECORD.CREATED_AT.ge(from));
         if (to != null) query.and(DOC_GEN_RECORD.CREATED_AT.lt(to));
-        long total = records.selectCountByQuery(query);
-        var list = records.selectListByQuery(query.orderBy(DOC_GEN_RECORD.CREATED_AT.desc(), DOC_GEN_RECORD.ID.desc())
-                .limit(offset(filter.pageNo(), filter.pageSize()), filter.pageSize()));
-        return new Slice<>(list, total);
+        return query;
     }
 
     Slice<FileRow> files(int actor, FileQuery filter) {
@@ -175,22 +215,27 @@ class DocGenerationRepository {
         private String storageKey;
     }
 
-    void clearInput(long id) {
-        records.clearInput(id);
+    int clearInput(long id, LocalDateTime cutoff) {
+        return records.clearInput(id, cutoff);
     }
 
-    List<Long> expiredInputs(LocalDateTime threshold) {
-        return records.selectListByQuery(QueryWrapper.create().select(DOC_GEN_RECORD.ID)
-                        .where(DOC_GEN_RECORD.FINISHED_AT.le(threshold)).and(DOC_GEN_RECORD.INPUT_JSON.isNotNull())
-                        .orderBy(DOC_GEN_RECORD.FINISHED_AT.asc(), DOC_GEN_RECORD.ID.asc()).limit(100)).stream()
-                .map(DocGenRecord::getId).toList();
+    /**
+     * 以时间和主键续查，前页已清理或回滚均不会造成下一页偏移。
+     */
+    List<DocGenRecord> expiredInputs(LocalDateTime cutoff, DocGenRecord after, int limit) {
+        var query = QueryWrapper.create().select(DOC_GEN_RECORD.ID, DOC_GEN_RECORD.FINISHED_AT)
+                .where(DOC_GEN_RECORD.FINISHED_AT.le(cutoff)).and(DOC_GEN_RECORD.INPUT_JSON.isNotNull());
+        if (after != null) {
+            query.and(DOC_GEN_RECORD.FINISHED_AT.gt(after.getFinishedAt())
+                    .or(DOC_GEN_RECORD.FINISHED_AT.eq(after.getFinishedAt()).and(DOC_GEN_RECORD.ID.gt(after.getId()))));
+        }
+        return records.selectListByQuery(query.orderBy(DOC_GEN_RECORD.FINISHED_AT.asc(), DOC_GEN_RECORD.ID.asc()).limit(limit));
     }
 
-    List<Long> stale(LocalDateTime threshold) {
-        return records.selectListByQuery(QueryWrapper.create().select(DOC_GEN_RECORD.ID)
-                        .where(DOC_GEN_RECORD.STATUS.eq("RUNNING")).and(DOC_GEN_RECORD.CREATED_AT.le(threshold))
-                        .orderBy(DOC_GEN_RECORD.CREATED_AT.asc(), DOC_GEN_RECORD.ID.asc()).limit(20)).stream()
-                .map(DocGenRecord::getId).toList();
+    List<DocGenRecord> stale(LocalDateTime cutoff) {
+        return records.selectListByQuery(QueryWrapper.create().select(DOC_GEN_RECORD.ID, DOC_GEN_RECORD.CREATED_AT)
+                .where(DOC_GEN_RECORD.STATUS.eq("RUNNING")).and(DOC_GEN_RECORD.CREATED_AT.le(cutoff))
+                .orderBy(DOC_GEN_RECORD.CREATED_AT.asc(), DOC_GEN_RECORD.ID.asc()).limit(20));
     }
 
     private QueryWrapper owner(Actor actor) {

@@ -14,6 +14,9 @@ export function createAxios(options = {}) {
   return service
 }
 
+// 列表及元数据由页面展示失败与重试。受保护请求仍由拦截器处理会话失效。
+export const inlineRead = { needTip: false, headers: {} }
+
 export const request = createAxios()
 
 export const mockRequest = createAxios({

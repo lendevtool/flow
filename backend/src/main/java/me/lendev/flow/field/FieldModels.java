@@ -66,6 +66,12 @@ public final class FieldModels {
     }
 
     /**
+     * 员工编辑快照，版本号不进入字段配置、已发布流程或开放接口。
+     */
+    public record FieldEditSnapshot(long id, Config config, long editRevision) {
+    }
+
+    /**
      * 已保存的字段定义及其创建、更新审计信息。
      */
     public record Definition(long id, Config config, Long createdBy, LocalDateTime createdAt,

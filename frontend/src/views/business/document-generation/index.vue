@@ -1,7 +1,10 @@
 <template>
   <CommonPage :title="t('文档生成')">
     <n-tabs v-model:value="activeTab" type="line" animated>
-      <n-tab-pane name="generate" :tab="t('文档生成')">
+      <n-tab-pane name="generate" :tab="canRun ? t('文档生成') : t('可用模板')">
+        <n-alert v-if="!canRun" type="info" class="mb-16">
+          {{ t('当前角色可以查看模板和个人生成记录，无法生成 Word。') }}
+        </n-alert>
         <n-alert v-if="listError" type="error" class="mb-16">
           {{ listError }}
           <n-button text @click="loadTemplates">
@@ -27,7 +30,15 @@
               {{ t('重试') }}
             </n-button>
           </n-alert>
-          <n-form-item v-if="current || detached" :show-feedback="false">
+          <n-descriptions v-if="!canRun && selectedTemplate" :column="1" bordered>
+            <n-descriptions-item :label="t('模板编码')">
+              {{ selectedTemplate.code }}
+            </n-descriptions-item>
+            <n-descriptions-item :label="t('说明')">
+              {{ selectedTemplate.description || '—' }}
+            </n-descriptions-item>
+          </n-descriptions>
+          <n-form-item v-if="canRun && (current || detached)" :show-feedback="false">
             <n-button :disabled="working" @click="inputOpen = true">
               {{ t('编辑输入') }}
             </n-button>
@@ -52,7 +63,7 @@
     </n-tabs>
 
     <n-drawer
-      :show="inputOpen"
+      :show="canRun && inputOpen"
       placement="left"
       width="min(980px, 100vw)"
       :aria-label="t('编辑输入')"
@@ -113,8 +124,9 @@
               </p>
             </n-alert>
 
+            <DeniedSubmission v-if="denied" menu="DocumentGenerationView" action="DocumentGenerationRun" @restored="denied = false" />
             <n-space v-if="current && canRun" class="mt-16">
-              <n-button type="primary" attr-type="submit" :loading="submitting" :disabled="(working && !submitting) || result?.status === 'RUNNING'">
+              <n-button type="primary" attr-type="submit" :loading="submitting" :disabled="denied || (working && !submitting) || result?.status === 'RUNNING'">
                 {{ t('生成 Word') }}
               </n-button>
             </n-space>
@@ -124,15 +136,24 @@
           {{ generationErrorText }}
         </n-alert>
         <n-alert v-if="result" :type="resultType" :title="statusLabel(result.status)" class="docgen-result mt-16">
-          <div>{{ result.templateName }} · v{{ result.versionNo }} · {{ formatDateTime(result.createdAt) }}</div>
+          <div>#{{ result.id }} · {{ result.templateName }} · v{{ result.versionNo }} · {{ formatDateTime(result.createdAt) }}</div>
           <div v-if="result.errorCode" class="mt-4">
             {{ generationError(result.errorCode) }}
           </div>
-          <n-space v-if="result.status === 'RUNNING' || (canReadFile && result.hasFile)" class="mt-8">
-            <n-button v-if="result.status === 'RUNNING'" size="small" :loading="checkingResult" @click="refreshResult">
+          <p v-if="paused">
+            {{ t('自动查询已暂停，生成任务可能仍在运行。') }}
+          </p>
+          <p v-else-if="pollFailed">
+            {{ t('读取状态失败，将自动重试。') }}
+          </p>
+          <div v-if="result.status === 'RUNNING' || (result.status === 'SUCCEEDED' && canReadFile && result.hasFile)" class="mt-8 flex flex-wrap gap-8">
+            <n-button v-if="result.status === 'RUNNING'" size="small" :loading="checkingResult" @click="poll.refresh()">
               {{ t('刷新状态') }}
             </n-button>
-            <template v-if="canReadFile && result.hasFile">
+            <n-button v-if="result.status === 'RUNNING'" size="small" @click="inputOpen = false; activeTab = 'history'">
+              {{ t('查看生成记录') }}
+            </n-button>
+            <template v-if="result.status === 'SUCCEEDED' && canReadFile && result.hasFile">
               <n-button size="small" :loading="fileBusy === result.id" @click="openFile(result, 'preview')">
                 {{ t('预览') }}
               </n-button>
@@ -140,7 +161,7 @@
                 {{ t('下载 Word') }}
               </n-button>
             </template>
-          </n-space>
+          </div>
         </n-alert>
       </n-drawer-content>
     </n-drawer>
@@ -152,16 +173,20 @@
 <script setup lang="ts">
 import type { CurrentTemplate, DocxFile, Generation, TemplateSummary } from './api'
 import type { FieldPath, JsonObject, JsonValue } from './input'
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import CommonPage from '@/components/common/CommonPage.vue'
+import DeniedSubmission from '@/components/common/DeniedSubmission.vue'
+import { uncertainWrite } from '@/composables/useConfirmAction'
 import { t } from '@/i18n'
 import { useUserStore } from '@/store'
 import { formatDateTime } from '@/utils'
 import { downloadBlob } from '@/utils/downloadBlob'
+import { permissionDenied } from '@/utils/http/permission'
 import api, { errorCode, errorText, hasBusinessError } from './api'
 import GenerationHistory from './GenerationHistory.vue'
 import { createInputEditor, createSubmissionKeys, createValidator, updateJsonField } from './input'
+import { createGenerationPoll } from './poll'
 import { generationError, statusLabel } from './schema'
 import SchemaField from './SchemaField.vue'
 import TemplateAdmin from './TemplateAdmin.vue'
@@ -191,7 +216,7 @@ const notice = ref('')
 const sampleIndex = ref<number | null>(null)
 const showIssues = ref(false)
 const submitting = ref(false)
-const checkingResult = ref(false)
+const denied = ref(false)
 const result = ref<Generation | null>(null)
 const restoring = ref<string | null>(null)
 const fileBusy = ref<string | null>(null)
@@ -203,7 +228,35 @@ let currentRequest: AbortController | undefined
 let retryCurrent: (() => Promise<void>) | undefined
 let restoreRequest: AbortController | undefined
 let fileRequest: AbortController | undefined
-let resultRequest: AbortController | undefined
+const poll = createGenerationPoll(api.generation, (row) => {
+  result.value = row
+  void history.value?.refresh()
+})
+const { checking: checkingResult, paused, failed: pollFailed } = poll
+const active = ref(true)
+const visible = ref(!document.hidden)
+function visibilityChanged() {
+  visible.value = !document.hidden
+}
+watch([active, visible, inputOpen], () => {
+  poll.setVisible(active.value && visible.value && inputOpen.value)
+}, { flush: 'sync' })
+watch(result, (row) => {
+  poll.setRecord(row?.status === 'RUNNING'
+    ? row.id
+    : undefined)
+}, { flush: 'sync' })
+watch(() => user.userId, () => {
+  result.value = null
+  inputOpen.value = false
+}, { flush: 'sync' })
+onMounted(() => document.addEventListener('visibilitychange', visibilityChanged))
+onActivated(() => {
+  active.value = true
+})
+onDeactivated(() => {
+  active.value = false
+})
 let disposed = false
 
 const working = computed(() => submitting.value || restoring.value !== null)
@@ -268,6 +321,10 @@ async function loadTemplates() {
 }
 
 function chooseTemplate(id: string) {
+  if (!canRun.value) {
+    selectedId.value = id
+    return
+  }
   if (id !== selectedId.value && !working.value)
     confirmReplace(() => loadCurrent(id))
 }
@@ -276,6 +333,7 @@ async function loadCurrent(id: string, input?: JsonObject) {
   currentRequest?.abort()
   const controller = new AbortController()
   currentRequest = controller
+  result.value = null
   loadingCurrent.value = true
   selectedId.value = id
   current.value = null
@@ -353,20 +411,21 @@ function applySample() {
 
 async function generate() {
   const version = current.value?.versionId
-  if (!canRun.value || !version || working.value || loadingCurrent.value || result.value?.status === 'RUNNING')
+  if (denied.value || !canRun.value || !version || working.value || loadingCurrent.value || result.value?.status === 'RUNNING')
     return
   showIssues.value = true
   const input = editor.read()
   if (!input)
     return
 
+  const owner = user.userId
   submitting.value = true
   generationErrorText.value = ''
   result.value = null
   try {
     const response = await api.generate(version, input, keys.get(version, input))
     keys.finish(version, input)
-    if (!disposed) {
+    if (!disposed && owner === user.userId) {
       result.value = response.data
       void history.value?.refresh()
     }
@@ -375,38 +434,20 @@ async function generate() {
     const code = errorCode(error)
     if (typeof code === 'number' && code < 500)
       keys.finish(version, input)
-    if (!disposed) {
-      generationErrorText.value = errorText(error, t('生成请求失败'))
+    if (!disposed && owner === user.userId) {
+      if (permissionDenied(error)) {
+        denied.value = true
+        return
+      }
+      generationErrorText.value = uncertainWrite(error)
+        ? t('生成结果未知，请先查看生成记录。')
+        : errorText(error, t('生成请求失败'))
       if (hasBusinessError(error, 'TEMPLATE_VERSION_CHANGED') && selectedId.value)
         await loadCurrent(selectedId.value, input)
     }
   }
   finally {
     submitting.value = false
-  }
-}
-
-async function refreshResult() {
-  const id = result.value?.id
-  if (!id || checkingResult.value)
-    return
-  resultRequest?.abort()
-  const controller = new AbortController()
-  resultRequest = controller
-  checkingResult.value = true
-  generationErrorText.value = ''
-  try {
-    const { data } = await api.generation(id, controller.signal)
-    if (!controller.signal.aborted && result.value?.id === id)
-      result.value = data
-  }
-  catch (error) {
-    if (!controller.signal.aborted && result.value?.id === id)
-      generationErrorText.value = errorText(error, t('加载失败'))
-  }
-  finally {
-    if (!controller.signal.aborted)
-      checkingResult.value = false
   }
 }
 
@@ -498,7 +539,8 @@ onBeforeUnmount(() => {
   currentRequest?.abort()
   restoreRequest?.abort()
   fileRequest?.abort()
-  resultRequest?.abort()
+  document.removeEventListener('visibilitychange', visibilityChanged)
+  poll.setRecord()
 })
 </script>
 

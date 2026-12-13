@@ -2,9 +2,9 @@
   <n-dropdown :options="options" @select="handleSelect">
     <div id="user-dropdown" class="flex cursor-pointer items-center">
       <AccountAvatar round :size="36" :src="userStore.avatar" />
-      <div v-if="userStore.userInfo" class="ml-12 flex-col flex-shrink-0 items-center">
-        <span class="text-14">{{ userStore.displayName }}</span>
-        <span class="text-12 opacity-50">[{{ navigationLabel(userStore.currentRole?.code, userStore.currentRole?.name, userStore.currentRole?.nameEn) }}]</span>
+      <div v-if="userStore.userInfo" class="ml-12 max-w-140 flex-col flex-shrink-0 items-center">
+        <span class="max-w-full truncate text-14" :title="userStore.displayName">{{ userStore.displayName }}</span>
+        <span class="max-w-full truncate text-12 opacity-70" :title="navigationLabel(userStore.currentRole.code, userStore.currentRole.name, userStore.currentRole.nameEn)">[{{ navigationLabel(userStore.currentRole?.code, userStore.currentRole?.name, userStore.currentRole?.nameEn) }}]</span>
       </div>
     </div>
   </n-dropdown>
@@ -16,6 +16,7 @@
 import api from '@/api'
 import AccountAvatar from '@/components/common/AccountAvatar.vue'
 import { openPersonDetails } from '@/components/common/personDetails'
+import { canLeaveEditor } from '@/composables/useDirtyGuard'
 import { t } from '@/i18n'
 import { navigationLabel } from '@/i18n/navigation'
 import { RoleSelect } from '@/layouts/components'
@@ -74,6 +75,8 @@ function handleSelect(key) {
         type: 'info',
         content: t('确认退出？'),
         async confirm() {
+          if (!(await canLeaveEditor()))
+            return
           try {
             await api.logout()
           }

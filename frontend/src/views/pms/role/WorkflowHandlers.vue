@@ -3,6 +3,7 @@
     <n-spin :show="loading">
       <n-form @submit.prevent="save">
         <n-form-item :label="t('主办')">
+          <HelpTip>{{ t('单人节点需要启用的主办。先分配角色成员，再在流程主备中选择主办和备办。') }}</HelpTip>
           <n-select v-model:value="primary" filterable clearable :options="members" @update:value="removePrimaryBackup" />
         </n-form-item>
         <n-form-item :label="t('备办')">

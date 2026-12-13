@@ -27,6 +27,7 @@ import me.lendev.flow.docgen.render.DocxRenderer;
 import me.lendev.flow.document.DocumentStorage;
 import me.lendev.flow.document.DocumentCenter;
 import me.lendev.flow.document.DocumentGenerationFiles;
+import me.lendev.flow.performance.SqlProbe;
 import me.lendev.flow.support.ApiTestBase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,8 @@ import tools.jackson.databind.JsonNode;
         "document.generation.maintenance-enabled=false"
 })
 class DocumentGenerationApiTest extends ApiTestBase {
+    @Autowired
+    private SqlProbe probe;
 
     private static final String ROOT = "/document-generation";
     private static final String SCHEMA = """
@@ -198,6 +201,61 @@ class DocumentGenerationApiTest extends ApiTestBase {
     }
 
     @Test
+    void generationHistoryReadsOnlyMetadataAndKeepsStablePages() throws Exception {
+        String token = loginAsAdmin();
+        long version = seedFixture("history-budget");
+        long template = templateFor(version);
+        var at = LocalDateTime.now(ZoneOffset.UTC).withNano(0);
+        String input = objectMapper.writeValueAsString(Map.of("title", "x".repeat(
+                Boolean.getBoolean("flow.load.largeHistory") ? 4 * 1024 * 1024 - 100 : 16)));
+        for (int i = 0; i < 101; i++) {
+            String snapshot = i == 99 ? input : "{}";
+            jdbc.sql("""
+                    INSERT INTO biz_doc_generation
+                       (templateVersionId,createdBy,requestKey,requestHash,status,errorCode,inputJson,createdAt,finishedAt)
+                    VALUES (?,?,?,?,'FAILED','RENDER_FAILED',?,?,?)
+                    """).params(version, i == 100 ? 42 : 1, UUID.randomUUID().toString(), "a".repeat(64),
+                    i == 98 ? null : snapshot, at, i == 97 ? at.minusYears(1) : at).update();
+        }
+        try (var sample = probe.start()) {
+            data(getJson(ROOT + "/templates", token));
+            data(getJson(ROOT + "/admin/templates", token));
+            assertThat(sample.reads("biz_doc_")).hasSize(3);
+            assertThat(sample.reads("biz_doc_template_version")).isEmpty();
+        }
+        String path = ROOT + "/generations";
+        var first = data(getJson(path, token, "templateId", template, "pageSize", 1)).path("records").get(0);
+        for (int size : new int[]{1, 20, 50, 100}) {
+            try (var sample = probe.start()) {
+                var page = data(getJson(path, token, "templateId", template, "pageSize", size)
+                        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store")));
+                assertThat(page.path("total").asInt()).isEqualTo(100);
+                var rows = page.path("records");
+                assertThat(rows.size()).isEqualTo(size);
+                assertThat(rows.get(0)).isEqualTo(first);
+                assertThat(first.path("hasInput").asBoolean()).isTrue();
+                if (size >= 3) {
+                    assertThat(rows.get(1).path("hasInput").asBoolean()).isFalse();
+                    assertThat(rows.get(2).path("hasInput").asBoolean()).isFalse();
+                }
+                assertThat(sample.reads("biz_doc_")).hasSize(2);
+                var projection = sample.reads("biz_doc_generation").getLast().split(" from ")[0];
+                assertThat(projection).contains("case", "inputjson is null", "inputpresent")
+                        .doesNotContain("requesthash", "schemajson", "samplejson", ".*");
+                assertThat(projection.indexOf("inputjson")).isEqualTo(projection.lastIndexOf("inputjson"));
+            }
+        }
+        assertThat(data(getJson(path + "/" + first.path("id").asString(), token))).isEqualTo(first);
+        try (var sample = probe.start()) {
+            var page = data(getJson(path, token, "templateId", template, "pageSize", 100, "pageNo", 2));
+            assertThat(page.path("records").size()).isZero();
+            assertThat(page.path("total").asInt()).isEqualTo(100);
+            assertThat(sample.reads("biz_doc_")).hasSizeLessThanOrEqualTo(2);
+        }
+    }
+
+
+    @Test
     void copiesAndReleasesANewVersionWhilePreservingExistingOutputs() throws Exception {
         long version = seedFixture("template-copy");
         String token = bearer(loginAsAdmin());
@@ -244,6 +302,11 @@ class DocumentGenerationApiTest extends ApiTestBase {
         var dated = data(mockMvc.perform(get(ROOT + "/generations").header(HttpHeaders.AUTHORIZATION, token)
                 .param("templateId", Long.toString(template)).param("startDate", today).param("endDate", today)));
         assertThat(dated.path("total").asInt()).isEqualTo(1);
+        var historical = dated.path("records").get(0);
+        assertThat(historical.path("templateVersionId").asLong()).isEqualTo(version);
+        assertThat(historical.path("versionNo").asInt()).isEqualTo(1);
+        assertThat(historical.path("templateName").asString()).isEqualTo("改名模板");
+        assertThat(historical.path("hasFile").asBoolean()).isTrue();
     }
 
     @Test

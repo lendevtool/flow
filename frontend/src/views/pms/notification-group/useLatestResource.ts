@@ -1,41 +1,31 @@
-import { ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { useAsyncResource } from '@/composables/useAsyncResource'
 
 type Load<T> = (signal: AbortSignal) => Promise<T>
 
 export function useLatestResource<T>(source: () => Load<T> | null) {
-  const data = shallowRef<T | null>(null)
   const error = shallowRef<unknown>(null)
-  const loading = ref(false)
   const revision = ref(0)
-
-  watch([source, revision], async ([load], _, onCleanup) => {
-    data.value = null
+  const resource = useAsyncResource<{ id: number, load: Load<T> }, T>({
+    keyOf: request => String(request.id),
+    load: (request, signal) => request.load(signal),
+    isEmpty: value => value === null,
+    onFailure: (failure) => {
+      error.value = failure
+    },
+  })
+  let id = 0
+  watch([source, revision], ([load]) => {
     error.value = null
-    loading.value = load !== null
-    if (!load)
-      return
-
-    // 请求取消后仍可能有已排队的响应，因此写入状态前再次检查。
-    const controller = new AbortController()
-    onCleanup(() => controller.abort())
-    try {
-      const result = await load(controller.signal)
-      if (!controller.signal.aborted)
-        data.value = result
-    }
-    catch (failure) {
-      if (!controller.signal.aborted)
-        error.value = failure
-    }
-    finally {
-      if (!controller.signal.aborted)
-        loading.value = false
-    }
+    if (load)
+      void resource.run({ id: ++id, load })
+    else
+      resource.reset()
   }, { immediate: true })
 
   return {
-    data,
-    loading,
+    data: computed(() => resource.data.value ?? null),
+    loading: computed(() => resource.status.value === 'loading'),
     error,
     reload: () => revision.value++,
   }

@@ -42,14 +42,18 @@ public interface NoticeDeliveryMapper extends BaseMapper<NoticeDelivery> {
      * 在首次固定待办邮件参数时确认节点、任务和统一待办仍可办理。
      */
     @Select("""
-            SELECT COUNT(*)
-            FROM wf_node_task t
-            JOIN wf_node_instance n ON n.id = t.nodeInstanceId
-            JOIN wf_instance i ON i.id = n.flowInstanceId
-            JOIN wb_todo w ON w.id = t.todoId
-            WHERE t.id = #{taskId} AND t.assigneeUserId = #{userId} AND t.processedAt IS NULL
-              AND i.status = 'RUNNING' AND n.status = 'ACTIVE' AND n.stageNo = i.currentStepNo
-              AND w.status IN ('OPEN', 'IN_PROGRESS')
-            """)
+        SELECT COUNT(*)
+        FROM wf_node_task t
+        JOIN wf_node_instance n ON n.id = t.nodeInstanceId
+        JOIN wf_instance i ON i.id = n.flowInstanceId
+        JOIN wb_todo w ON w.id = t.todoId
+        WHERE t.id = #{taskId}
+            AND t.assigneeUserId = #{userId}
+            AND t.processedAt IS NULL
+            AND i.status = 'RUNNING'
+            AND n.status = 'ACTIVE'
+            AND n.stageNo = i.currentStepNo
+            AND w.status IN ('OPEN', 'IN_PROGRESS')
+        """)
     int openTask(@Param("taskId") long taskId, @Param("userId") int userId);
 }

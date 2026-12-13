@@ -30,6 +30,8 @@ public final class TestRedis implements ApplicationContextInitializer<Configurab
     private static final String USERNAME = "TEST_REDIS_USERNAME";
     private static final String PASSWORD = "TEST_REDIS_PASSWORD";
 
+    // 与一次性 MySQL 启动器的 32 个临时库配额对齐，每个 Spring 上下文独占一库。
+    static final int EMBEDDED_DATABASES = 32;
     private static RedisServer server;
 
     @Override
@@ -77,6 +79,7 @@ public final class TestRedis implements ApplicationContextInitializer<Configurab
             var instance = RedisServer.builder().bind(LOCAL_HOST).port(port)
                     .setting("save \"\"")
                     .setting("appendonly no")
+                    .setting("databases " + EMBEDDED_DATABASES)
                     .setting("dbfilename flow-test-redis-" + UUID.randomUUID() + ".rdb")
                     .build();
             instance.start();

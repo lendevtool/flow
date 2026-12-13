@@ -1,5 +1,11 @@
 <template>
   <AppPage show-footer>
+    <n-alert v-if="refreshFailed" type="warning" class="mb-12">
+      {{ t('资料已保存，个人信息刷新失败') }}
+      <n-button text :loading="refreshing" @click="refreshUserInfo">
+        {{ t('重新加载') }}
+      </n-button>
+    </n-alert>
     <n-card>
       <n-space align="center">
         <AccountAvatar round :size="100" :src="userStore.avatar" />
@@ -13,11 +19,11 @@
             </n-button>
           </div>
           <div class="mt-16 flex items-center">
-            <n-button type="primary" ghost @click="avatarModalRef.open()">
+            <n-button type="primary" ghost :disabled="refreshFailed || refreshing" @click="openAvatar">
               {{ t('更改头像') }}
             </n-button>
             <span class="ml-12 opacity-60">
-              {{ t('修改头像只支持在线链接，不提供上传图片功能，如有需要可自行对接！') }}
+              {{ t('请输入图片链接') }}
             </span>
           </div>
         </div>
@@ -26,7 +32,8 @@
 
     <n-card class="mt-20" :title="t('个人资料信息')">
       <template #header-extra>
-        <n-button type="primary" text @click="profileModalRef.open()">
+        <PageHelp />
+        <n-button type="primary" text :disabled="refreshFailed || refreshing" @click="openProfile">
           <i class="i-fe:edit mr-4" />
           {{ t('修改资料') }}
         </n-button>
@@ -57,8 +64,8 @@
     <MfaSettings />
     <WorkflowDelegation />
 
-    <MeModal ref="avatarModalRef" width="420px" :title="t('更改头像')" @ok="handleAvatarSave()">
-      <n-input v-model:value="newAvatar" />
+    <MeModal ref="avatarModalRef" save-shortcut width="420px" :title="t('更改头像')" @ok="handleAvatarSave()">
+      <n-input v-model:value="newAvatar" :placeholder="t('请输入图片链接')" />
     </MeModal>
 
     <MeModal ref="pwdModalRef" :title="t('修改密码')" width="min(420px, calc(100vw - 32px))" @ok="handlePwdSave()">
@@ -87,7 +94,7 @@
       </n-alert>
     </MeModal>
 
-    <MeModal ref="profileModalRef" :title="t('修改资料')" width="420px" @ok="handleProfileSave()">
+    <MeModal ref="profileModalRef" save-shortcut :title="t('修改资料')" width="420px" @ok="handleProfileSave()">
       <n-form ref="profileFormRef" :model="profileForm" label-placement="left">
         <n-form-item :label="t('昵称')" path="nickName">
           <n-input v-model:value="profileForm.nickName" :placeholder="t('请输入昵称')" />
@@ -114,6 +121,7 @@
 import { passwordApi, passwordChangeError } from '@/api/password'
 import { MeModal } from '@/components'
 import AccountAvatar from '@/components/common/AccountAvatar.vue'
+import PageHelp from '@/components/common/PageHelp.vue'
 import PasswordRules from '@/components/common/PasswordRules.vue'
 import { useForm, useModal } from '@/composables'
 import { t } from '@/i18n'
@@ -142,7 +150,13 @@ function openPasswordModal() {
     return
   pwdForm.value = { oldPassword: '', newPassword: '' }
   passwordError.value = ''
-  pwdModalRef.value.open()
+  pwdModalRef.value.open({
+    model: () => pwdForm.value,
+    onCancel() {
+      pwdForm.value = { oldPassword: '', newPassword: '' }
+      passwordError.value = ''
+    },
+  })
 }
 
 async function handlePwdSave() {
@@ -171,11 +185,17 @@ async function handlePwdSave() {
   await authStore.logout()
 }
 
-const newAvatar = ref(avatarImageSrc(userStore.avatar) ?? '')
+const newAvatar = ref('')
 const [avatarModalRef] = useModal()
+function openAvatar() {
+  newAvatar.value = avatarImageSrc(userStore.avatar) ?? ''
+  avatarModalRef.value.open({
+    model: () => newAvatar.value,
+  })
+}
 async function handleAvatarSave() {
   if (!newAvatar.value) {
-    $message.error(t('请输入头像地址'))
+    $message.error(t('请输入图片链接'))
     return false
   }
   await api.updateProfile({ id: userStore.userId, avatar: newAvatar.value })
@@ -198,13 +218,20 @@ const genders = computed(() => [
   },
 ])
 const [profileModalRef] = useModal()
-const [profileFormRef, profileForm, profileValidation] = useForm({
-  id: userStore.userId,
-  nickName: userStore.nickName,
-  gender: userStore.userInfo?.gender ?? 0,
-  address: userStore.userInfo?.address,
-  email: userStore.userInfo?.email,
-})
+const [profileFormRef, profileForm, profileValidation] = useForm()
+function openProfile() {
+  profileForm.value = {
+    id: userStore.userId,
+    nickName: userStore.nickName,
+    gender: userStore.userInfo?.gender ?? 0,
+    address: userStore.userInfo?.address,
+    email: userStore.userInfo?.email,
+  }
+  profileModalRef.value.open({
+    model: () => profileForm.value,
+  })
+}
+
 async function handleProfileSave() {
   await profileValidation()
   await api.updateProfile(profileForm.value)
@@ -212,8 +239,26 @@ async function handleProfileSave() {
   refreshUserInfo()
 }
 
+const refreshFailed = ref(false)
+const refreshing = ref(false)
 async function refreshUserInfo() {
-  const user = await getUserInfo()
-  userStore.setUser(user)
+  if (refreshing.value)
+    return
+  const token = authStore.accessToken
+  refreshing.value = true
+  try {
+    const user = await getUserInfo()
+    if (token === authStore.accessToken) {
+      userStore.setUser(user)
+      refreshFailed.value = false
+    }
+  }
+  catch {
+    if (token === authStore.accessToken)
+      refreshFailed.value = true
+  }
+  finally {
+    refreshing.value = false
+  }
 }
 </script>

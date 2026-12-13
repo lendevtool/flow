@@ -11,6 +11,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -26,6 +27,11 @@ public class ParamLookupCache {
     private static final String EPOCH = "flow:param:cache:epoch";
     private final StringRedisTemplate redis;
     private final ObjectMapper json;
+
+    private static String lookupKey(ParamGroup group, String epoch) {
+        return "flow:param:lookup:v2:" + (epoch == null ? "0" : epoch)
+                + ":" + group.getId() + ":" + group.getVersion();
+    }
 
     /**
      * 读取参数组选项。事务内直接调用加载回调，避免把未提交的数据回填到共享缓存。
@@ -43,13 +49,14 @@ public class ParamLookupCache {
         String key;
         try {
             String epoch = redis.opsForValue().get(EPOCH);
-            key = "flow:param:lookup:v2:" + (epoch == null ? "0" : epoch)
-                    + ":" + group.getId() + ":" + group.getVersion();
+            key = lookupKey(group, epoch);
             String cached = redis.opsForValue().get(key);
             if (cached != null) {
-                return json.readTree(cached);
+                var parsed = json.readTree(cached);
+                if (parsed != null && parsed.isArray()) return parsed;
+                log.warn("参数选项缓存结构无效，groupId={} groupVersion={}", group.getId(), group.getVersion());
             }
-        } catch (DataAccessException ex) {
+        } catch (DataAccessException | JacksonException ex) {
             log.warn("参数选项缓存读取失败，本次回退数据库，请检查 Redis 连通性并关注数据库负载，requestId={} groupId={} groupVersion={} errorType={}",
                     AuditParticipants.currentRequestId(), group.getId(), group.getVersion(), ex.getClass().getSimpleName());
             return loader.get();

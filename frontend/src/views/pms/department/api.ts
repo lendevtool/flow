@@ -1,4 +1,4 @@
-import { request } from '@/utils'
+import { inlineRead, request } from '@/utils'
 
 interface Response<T> {
   data: T
@@ -72,7 +72,7 @@ interface MemberPage {
 
 export default {
   list: (signal?: AbortSignal): Promise<Response<Department[]>> => request.get('/department', { signal }),
-  members: (params: MemberParams, signal?: AbortSignal): Promise<Response<MemberPage>> => request.get('/department/members', { params, signal }),
+  members: (params: MemberParams, signal?: AbortSignal): Promise<Response<MemberPage>> => request.get('/department/members', { ...inlineRead, params, signal }),
   candidates: (params: MemberParams, signal?: AbortSignal): Promise<Response<MemberPage>> => request.get('/department/users', { params, signal }),
   create: (data: DepartmentForm) => request.post('/department', data),
   update: (id: number, data: DepartmentForm) => request.put(`/department/${id}`, data),

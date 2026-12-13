@@ -2,12 +2,13 @@
   <div class="min-h-0 flex flex-col flex-1">
     <n-alert v-if="listFailed" type="error" class="mb-12 shrink-0">
       {{ t('加载失败') }}
-      <n-button text @click="reload">
+      <n-button text @click="table?.retry()">
         {{ t('重试') }}
       </n-button>
     </n-alert>
     <MeCrud
       ref="table"
+      failure-mode="external"
       :page-size="PAGE_SIZE"
       :columns="columns"
       :get-data="api.scenes"
@@ -156,7 +157,7 @@ function openCreate() {
 }
 
 function reload() {
-  void table.value?.handleSearch(true)
+  void table.value?.refresh()
 }
 
 function saved() {
@@ -164,7 +165,7 @@ function saved() {
   editingCode.value = null
   workflowEditor.value = null
   window.$message.success(t('操作成功'))
-  void table.value?.handleSearch(keepPage)
+  void table.value?.refresh(keepPage)
   emit('saved')
 }
 

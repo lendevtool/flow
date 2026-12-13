@@ -111,28 +111,39 @@ public interface NotificationGroupMapper extends BaseMapper<NotificationGroupEnt
                                   @Param("offset") long offset, @Param("limit") int limit);
 
     @Update("""
-            UPDATE sys_notification_group SET name = #{name}, description = #{description,jdbcType=VARCHAR},
-              version = version + 1, updated_by = #{actor}, updated_at = #{now}
-            WHERE id = #{id}
-            """)
+        UPDATE sys_notification_group
+        SET name = #{name},
+            description = #{description,jdbcType=VARCHAR},
+            version = version + 1,
+            updated_by = #{actor},
+            updated_at = #{now}
+        WHERE id = #{id}
+        """)
     int updateGroup(@Param("id") long id, @Param("name") String name, @Param("description") String description,
                     @Param("actor") int actor, @Param("now") LocalDateTime now);
 
     @Update("""
-            UPDATE sys_notification_group SET enabled = #{enabled}, version = version + 1,
-              updated_by = #{actor}, updated_at = #{now}
-            WHERE id = #{id}
-            """)
+        UPDATE sys_notification_group
+        SET enabled = #{enabled},
+            version = version + 1,
+            updated_by = #{actor},
+            updated_at = #{now}
+        WHERE id = #{id}
+        """)
     int setEnabled(@Param("id") long id, @Param("enabled") boolean enabled, @Param("actor") int actor,
                    @Param("now") LocalDateTime now);
 
     @Select("""
-            SELECT gu.user_id, u.nameCn, u.nameEn, u.username,
-              CASE WHEN u.id IS NULL THEN 'MISSING' WHEN u.enable = 1 THEN 'ACTIVE' ELSE 'DISABLED' END AS status
-            FROM sys_notification_group_user gu LEFT JOIN `user` u ON u.id = gu.user_id
-            WHERE gu.group_id = #{id}
-            ORDER BY gu.user_id
-            """)
+        SELECT gu.user_id,
+            u.nameCn,
+            u.nameEn,
+            u.username,
+            CASE WHEN u.id IS NULL THEN 'MISSING' WHEN u.enable = 1 THEN 'ACTIVE' ELSE 'DISABLED' END AS status
+        FROM sys_notification_group_user gu
+        LEFT JOIN ` user ` u ON u.id = gu.user_id
+        WHERE gu.group_id = #{id}
+        ORDER BY gu.user_id
+        """)
     List<GroupUser> groupUsers(@Param("id") long id);
 
     @Select(SCRIPT + """
@@ -230,9 +241,12 @@ public interface NotificationGroupMapper extends BaseMapper<NotificationGroupEnt
     int addSceneGroups(@Param("code") String sceneCode, @Param("groups") List<Long> groupIds);
 
     @Update("""
-            UPDATE sys_notification_scene SET version = version + 1, updated_by = #{actor}, updated_at = #{now}
-            WHERE scene_code = #{code}
-            """)
+        UPDATE sys_notification_scene
+        SET version = version + 1,
+            updated_by = #{actor},
+            updated_at = #{now}
+        WHERE scene_code = #{code}
+        """)
     int touchScene(@Param("code") String sceneCode, @Param("actor") int actor, @Param("now") LocalDateTime now);
 
     @Select(SCRIPT + "SELECT COUNT(DISTINCT u.id) " + RECIPIENTS + END_SCRIPT)

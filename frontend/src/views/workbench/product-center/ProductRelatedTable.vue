@@ -1,16 +1,18 @@
 <template>
   <n-alert v-if="loadFailed" type="error" class="mb-12">
     {{ t('加载失败，请重试') }}
-    <n-button text class="ml-8" @click="refresh">
+    <n-button text class="ml-8" @click="table?.retry()">
       {{ t('重试') }}
     </n-button>
   </n-alert>
   <MeCrud
     ref="table"
+    failure-mode="external"
     :columns="columns"
     :scroll-x="fields.length * 144 + 96"
     :page-size="20"
     :get-data="loadRecords"
+    :scope="{ productId, tab }"
     :flex-height="false"
     @update:query-failed="loadFailed = $event"
   />
@@ -70,11 +72,11 @@ onMounted(refresh)
 watch(() => props.version, refresh)
 
 function refresh() {
-  return table.value?.handleSearch(true)
+  return table.value?.refresh()
 }
 
-function loadRecords(params: Parameters<typeof api.listRecords>[2]) {
-  return api.listRecords(props.productId, props.tab, params)
+function loadRecords({ productId, tab, ...params }: Parameters<typeof api.listRecords>[2] & { productId: number, tab: RelatedTab }) {
+  return api.listRecords(productId, tab, params)
 }
 
 function recordLabel(field: ProductField, value: ProductValues[string]) {

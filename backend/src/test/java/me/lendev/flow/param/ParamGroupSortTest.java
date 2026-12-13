@@ -42,7 +42,9 @@ class ParamGroupSortTest extends ApiTestBase {
         ids.addAll(existing);
         data(patchJson("/param/groups/sort", token, map("ids", ids)));
 
+        data(patchJson("/param/groups/sort", token, map("ids", ids)));
         var sorted = data(getJson("/param/groups/order", token));
+        assertEquals(1, sorted.get(0).get("editRevision").asLong());
         for (int i = 0; i < ids.size(); i++) {
             assertEquals(ids.get(i), sorted.get(i).get("id").asLong());
             assertEquals(i + 1, sorted.get(i).get("sort").asInt());

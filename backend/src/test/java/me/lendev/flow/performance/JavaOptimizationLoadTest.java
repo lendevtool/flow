@@ -15,17 +15,9 @@ import java.util.concurrent.atomic.LongAdder;
 import java.util.stream.IntStream;
 
 import me.lendev.flow.support.ApiTestBase;
-import org.apache.ibatis.executor.statement.StatementHandler;
-import org.apache.ibatis.plugin.Interceptor;
-import org.apache.ibatis.plugin.Intercepts;
-import org.apache.ibatis.plugin.Invocation;
-import org.apache.ibatis.plugin.Signature;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Propagation;
@@ -40,7 +32,6 @@ import org.springframework.transaction.annotation.Transactional;
         "spring.datasource.url=jdbc:h2:mem:java_optimization_load;MODE=MySQL;DATABASE_TO_LOWER=TRUE",
         "document.cleanup.enabled=false"
 })
-@Import(JavaOptimizationLoadTest.MetricsConfiguration.class)
 class JavaOptimizationLoadTest extends ApiTestBase {
 
     private static final LocalDate BASE = LocalDate.of(2099, 6, 1);
@@ -50,8 +41,7 @@ class JavaOptimizationLoadTest extends ApiTestBase {
 
     @Autowired
     private JdbcTemplate jdbc;
-    @Autowired
-    private SqlMetrics sql;
+    private final SqlMetrics sql = new SqlMetrics();
 
     @Test
     void exercisesConcurrentReadsAndLargeReorders() throws Exception {
@@ -102,7 +92,9 @@ class JavaOptimizationLoadTest extends ApiTestBase {
                 "SELECT id FROM sys_param_item WHERE groupId = ? ORDER BY sort", Long.class, groupId));
         long version = jdbc.queryForObject("SELECT version FROM sys_param_group WHERE id = ?", Long.class, groupId);
         sql.sortUpdates.reset();
-        data(patchJson(sortUrl, token, map("ids", expected)));
+        try (var ignored = SqlProbe.observe(sql)) {
+            data(patchJson(sortUrl, token, map("ids", expected)));
+        }
         assertEquals(0, sql.sortUpdates.sum(), "原顺序提交不更新明细");
         assertEquals(version, jdbc.queryForObject("SELECT version FROM sys_param_group WHERE id = ?", Long.class, groupId));
         System.out.printf("  sort SQL updates/request=%.1f; unchanged sort SQL updates=0%n",
@@ -151,7 +143,7 @@ class JavaOptimizationLoadTest extends ApiTestBase {
         return value;
     }
 
-    private static void measure(String name, int count, int concurrency, Operation operation) throws Exception {
+    private void measure(String name, int count, int concurrency, Operation operation) throws Exception {
         long[] durations = new long[count];
         var ready = new CountDownLatch(concurrency);
         var start = new CountDownLatch(1);
@@ -159,10 +151,12 @@ class JavaOptimizationLoadTest extends ApiTestBase {
             var workers = IntStream.range(0, concurrency).<Future<Void>>mapToObj(worker -> executor.submit(() -> {
                 ready.countDown();
                 start.await();
-                for (int index = worker; index < count; index += concurrency) {
-                    long before = System.nanoTime();
-                    operation.run(index);
-                    durations[index] = System.nanoTime() - before;
+                try (var ignored = SqlProbe.observe(sql)) {
+                    for (int index = worker; index < count; index += concurrency) {
+                        long before = System.nanoTime();
+                        operation.run(index);
+                        durations[index] = System.nanoTime() - before;
+                    }
                 }
                 return null;
             })).toList();
@@ -197,27 +191,13 @@ class JavaOptimizationLoadTest extends ApiTestBase {
         void run(int index) throws Exception;
     }
 
-    @TestConfiguration(proxyBeanMethods = false)
-    static class MetricsConfiguration {
-
-        @Bean
-        SqlMetrics sqlMetrics() {
-            return new SqlMetrics();
-        }
-    }
-
-    @Intercepts(@Signature(type = StatementHandler.class, method = "prepare",
-            args = {java.sql.Connection.class, Integer.class}))
-    static class SqlMetrics implements Interceptor {
-
+    static class SqlMetrics implements SqlProbe.Observer {
         private final LongAdder calendarReads = new LongAdder();
         private final LongAdder documentLocks = new LongAdder();
         private final LongAdder sortUpdates = new LongAdder();
 
         @Override
-        public Object intercept(Invocation invocation) throws Throwable {
-            String statement = ((StatementHandler) invocation.getTarget()).getBoundSql()
-                    .getSql().stripLeading().toLowerCase(Locale.ROOT);
+        public void record(String statement) {
             if (statement.startsWith("select") && statement.contains("sys_trading_calendar_day")) {
                 calendarReads.increment();
             }
@@ -227,7 +207,6 @@ class JavaOptimizationLoadTest extends ApiTestBase {
             if (statement.startsWith("update sys_param_item")) {
                 sortUpdates.increment();
             }
-            return invocation.proceed();
         }
     }
 }

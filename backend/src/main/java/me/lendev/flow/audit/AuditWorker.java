@@ -21,7 +21,7 @@ public class AuditWorker {
     /**
      * 定时轮询入口：消费者开关关闭时直接返回；单轮异常仅告警，等待下次轮询恢复。
      */
-    @Scheduled(fixedDelayString = "${audit.poll-interval-ms:1000}")
+    @Scheduled(scheduler = "auditScheduler", fixedDelayString = "${audit.poll-interval-ms:1000}")
     public void poll() {
         if (!properties.isWorkerEnabled()) {
             return;
@@ -42,18 +42,23 @@ public class AuditWorker {
     public void runOnce() {
         store.recoverExpired();
         store.recoverPrepared();
-        for (AuditStore.Delivery candidate : store.due()) {
+        var candidates = store.due();
+        int claimed = 0;
+        int completed = 0;
+        for (AuditStore.Delivery candidate : candidates) {
             AuditStore.Lease lease = store.claim(candidate);
             if (lease == null) {
                 continue;
             }
+            claimed++;
             try {
                 store.consume(lease);
+                completed++;
                 log.info("审计事件投递成功，事件队列ID={} eventId={} operationId={}", lease.id(), candidate.eventId(),
                         candidate.operationId());
             } catch (AuditPayloadException exception) {
                 store.failed(lease, "PAYLOAD_INVALID", true);
-                log.warn("审计载荷校验失败，已按永久失败处理，请核对审计事件格式和部署版本，修复后再重试，outboxId={} eventId={} operationId={} errorCode=PAYLOAD_INVALID",
+                log.warn("审计载荷校验失败，按有效租约回写永久失败，请核对审计事件格式和部署版本，修复后再重试，outboxId={} eventId={} operationId={} errorCode=PAYLOAD_INVALID",
                         lease.id(), candidate.eventId(), candidate.operationId());
             } catch (RuntimeException exception) {
                 store.failed(lease, "DELIVERY_FAILED", false);
@@ -61,6 +66,9 @@ public class AuditWorker {
                         lease.id(), candidate.eventId(), candidate.operationId(), candidate.failureCount() + 1,
                         properties.getMaxFailures(), exception.getClass().getSimpleName());
             }
+        }
+        if (!candidates.isEmpty()) {
+            log.info("本轮审计投递，候选数={}，领取数={}，完成数={}", candidates.size(), claimed, completed);
         }
     }
 }

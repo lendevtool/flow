@@ -1,5 +1,5 @@
 <template>
-  <n-modal :show="true" preset="card" :title="t(todo ? '编辑待办' : '新建待办')" class="max-w-95vw w-640" :mask-closable="false" :closable="!saving" @close="emit('close')" @esc="!saving && emit('close')">
+  <n-modal :show="true" preset="card" :title="t(todo ? '编辑待办' : '新建待办')" class="max-w-95vw w-640" :mask-closable="false" :closable="!saving" @update:show="!$event && requestClose()">
     <n-form :disabled="saving" @submit.prevent="save">
       <n-form-item :label="t('标题')" required>
         <n-input v-model:value="title" :input-props="{ 'aria-label': t('标题') }" :maxlength="200" />
@@ -16,6 +16,7 @@
         </n-form-item>
       </div>
       <n-form-item :label="t('排期方式')">
+        <HelpTip>{{ t('计划日期决定日历上的跨度，截止日期用于到期提醒。只有截止日期时，待办显示在截止日。') }}</HelpTip>
         <n-radio-group v-model:value="scheduleMode">
           <n-radio-button value="NONE">
             {{ t('未排期') }}
@@ -95,7 +96,7 @@
         </n-button>
       </n-alert>
       <n-space justify="end">
-        <n-button :disabled="saving" @click="emit('close')">
+        <n-button :disabled="saving" @click="requestClose">
           {{ t('取消') }}
         </n-button>
         <n-button type="primary" attr-type="submit" :loading="saving" :disabled="previewRequest.loading.value || stale">
@@ -110,6 +111,7 @@
 import type { CalendarMarket } from '../pms/trading-calendar/api'
 import type { PersonalDimension, Priority, PublicDimension, ScheduleInput, ScheduleMode, SchedulePreview, Todo, TodoWrite } from './api'
 import { computed, onMounted, ref, watch } from 'vue'
+import { canLeaveEditor, useDirtyGuard } from '@/composables/useDirtyGuard'
 import { language, t } from '@/i18n'
 import { useUserStore } from '@/store'
 import api from './api'
@@ -177,6 +179,24 @@ const schedule = computed<ScheduleInput>(() => {
     dueTradeOffset: trading ? dueTradeOffset.value : null,
   }
 })
+function formSnapshot() {
+  return JSON.stringify([
+    title.value,
+    description.value,
+    assignee.value,
+    priority.value,
+    dimensions.value,
+    personal.value,
+    schedule.value,
+  ])
+}
+const baseline = formSnapshot()
+useDirtyGuard(() => formSnapshot() !== baseline, () => saving.value)
+async function requestClose() {
+  if (!saving.value && await canLeaveEditor())
+    emit('close')
+}
+
 const initialSchedule = JSON.stringify(schedule.value)
 const retainsTradingDates = computed(() => todo?.scheduleMode === 'TRADING' && JSON.stringify(schedule.value) === initialSchedule)
 const shownDates = computed(() => preview.value ?? (retainsTradingDates.value ? todo : null))

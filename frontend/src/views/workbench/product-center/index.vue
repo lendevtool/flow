@@ -12,12 +12,14 @@
     <div class="h-full min-h-0 flex flex-col">
       <n-alert v-if="listFailed" type="error" class="mb-12">
         {{ t('加载商品失败') }}
-        <n-button text class="ml-8" @click="refresh">
+        <n-button text class="ml-8" @click="table?.retry()">
           {{ t('重试') }}
         </n-button>
       </n-alert>
       <MeCrud
         ref="table"
+        list-code="ProductCenter"
+        failure-mode="external"
         :scroll-x="1040"
         :page-size="20"
         :columns="columns"
@@ -36,7 +38,7 @@
 import type { DataTableColumns } from 'naive-ui'
 import type { ProductSummary } from './lifecycle-model'
 import { NTag } from 'naive-ui'
-import { computed, h, onMounted, ref } from 'vue'
+import { computed, h, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import TableActions from '@/components/common/TableActions.vue'
 import MeCrud from '@/components/me/crud/index.vue'
@@ -44,7 +46,7 @@ import { t } from '@/i18n'
 import { usePermissionStore } from '@/store'
 import { formatDateTime } from '@/utils'
 import { lifecycleApi } from './lifecycle-api'
-import { productStatusLabels } from './lifecycle-model'
+import { statusLabel } from './lifecycle-model'
 import ProductCreate from './ProductCreate.vue'
 import ProductReadDrawer from './ProductReadDrawer.vue'
 
@@ -102,7 +104,7 @@ const columns = computed<DataTableColumns<ProductSummary>>(() => [
         : row.status === 'PENDING_LIST'
           ? 'warning'
           : 'default',
-    }, () => t(productStatusLabels[row.status] || row.status)),
+    }, () => t(statusLabel(row.status))),
   },
   {
     title: t('流程进度'),
@@ -137,22 +139,43 @@ const columns = computed<DataTableColumns<ProductSummary>>(() => [
   },
 ])
 
+function requestedPage() {
+  const page = route.query.page
+  return typeof page === 'string' && /^[1-9]\d*$/.test(page) && Number.isSafeInteger(Number(page))
+    ? Number(page)
+    : 1
+}
 onMounted(() => {
-  const requested = Number(route.query.page)
-  if (Number.isSafeInteger(requested) && requested > 1)
-    void table.value?.onPageChange(requested)
+  if (route.query.page !== undefined)
+    void table.value?.onPageChange(requestedPage())
   else
-    void refresh()
+    void table.value?.handleSearch()
+})
+watch(() => route.query.page, () => {
+  if (route.name === 'ProductCenter' && requestedPage() !== currentPage.value)
+    void table.value?.onPageChange(requestedPage())
 })
 
 function refresh() {
-  return table.value?.handleSearch(true)
+  return table.value?.refresh()
 }
 function list(params: { pageNo: number, pageSize: number }) {
   currentPage.value = params.pageNo
   return lifecycleApi.list(params)
 }
-function open(id: string) {
+async function open(id: string) {
+  if (currentPage.value !== Number(route.query.page ?? 1)) {
+    const failure = await router.replace({
+      query: {
+        ...route.query,
+        page: currentPage.value > 1
+          ? currentPage.value
+          : undefined,
+      },
+    })
+    if (failure)
+      return
+  }
   void router.push({
     name: 'ProductCenterDetail',
     params: { id },

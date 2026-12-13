@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { canLeaveEditor, closeWithEditors } from '@/composables/useDirtyGuard'
 import { useRouterStore } from './router'
 
 export const useTabStore = defineStore('tab', {
@@ -32,7 +33,7 @@ export const useTabStore = defineStore('tab', {
     },
     async reloadTab(path, keepAlive) {
       const findItem = this.tabs.find(item => item.path === path)
-      if (!findItem)
+      if (!findItem || !(await canLeaveEditor()))
         return
       // 更新key可让keepAlive失效
       if (keepAlive)
@@ -47,39 +48,34 @@ export const useTabStore = defineStore('tab', {
         $loadingBar.finish()
       }, 100)
     },
-    async removeTab(path) {
-      this.setTabs(this.tabs.filter(tab => tab.path !== path))
-      if (path === this.activeTab) {
-        useRouterStore().router?.push(this.tabs.at(-1)?.path || '/')
-      }
+    async closeTabs(paths) {
+      const keys = this.tabs.filter(tab => paths.includes(tab.path)).map(tab => tab.key ?? tab.path)
+      const remove = () => this.setTabs(this.tabs.filter(tab => !paths.includes(tab.path)))
+      if (!paths.includes(this.activeTab))
+        return closeWithEditors(keys, remove)
+      const to = this.tabs.filter(tab => !paths.includes(tab.path)).at(-1)?.path || '/'
+      return closeWithEditors(keys, remove, {
+        from: this.activeTab,
+        to,
+        push: () => useRouterStore().router.push(to),
+      })
+    },
+    removeTab(path) {
+      return this.closeTabs([path])
     },
     removeOther(curPath = this.activeTab) {
-      if (!this.tabs.some(tab => tab.path === curPath))
-        return
-      this.setTabs(this.tabs.filter(tab => tab.path === curPath))
-      if (curPath !== this.activeTab) {
-        useRouterStore().router?.push(this.tabs[this.tabs.length - 1].path)
-      }
+      if (this.tabs.some(tab => tab.path === curPath))
+        return this.closeTabs(this.tabs.filter(tab => tab.path !== curPath).map(tab => tab.path))
     },
     removeLeft(curPath) {
-      const curIndex = this.tabs.findIndex(item => item.path === curPath)
-      if (curIndex === -1)
-        return
-      const filterTabs = this.tabs.filter((item, index) => index >= curIndex)
-      this.setTabs(filterTabs)
-      if (!filterTabs.some(item => item.path === this.activeTab)) {
-        useRouterStore().router?.push(filterTabs[filterTabs.length - 1].path)
-      }
+      const index = this.tabs.findIndex(tab => tab.path === curPath)
+      if (index > 0)
+        return this.closeTabs(this.tabs.slice(0, index).map(tab => tab.path))
     },
     removeRight(curPath) {
-      const curIndex = this.tabs.findIndex(item => item.path === curPath)
-      if (curIndex === -1)
-        return
-      const filterTabs = this.tabs.filter((item, index) => index <= curIndex)
-      this.setTabs(filterTabs)
-      if (!filterTabs.some(item => item.path === this.activeTab)) {
-        useRouterStore().router?.push(filterTabs[filterTabs.length - 1].path)
-      }
+      const index = this.tabs.findIndex(tab => tab.path === curPath)
+      if (index >= 0)
+        return this.closeTabs(this.tabs.slice(index + 1).map(tab => tab.path))
     },
     resetTabs() {
       this.$reset()

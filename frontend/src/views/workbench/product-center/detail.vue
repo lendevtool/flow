@@ -45,7 +45,10 @@ function identifier(value: unknown) {
     : undefined
 }
 function returnToList() {
-  const page = Number(route.query.listPage)
+  const value = route.query.listPage
+  const page = typeof value === 'string' && /^[1-9]\d*$/.test(value)
+    ? Number(value)
+    : 1
   const query = Number.isSafeInteger(page) && page > 1
     ? {
         page: String(page),

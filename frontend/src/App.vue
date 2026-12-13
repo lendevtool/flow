@@ -6,7 +6,36 @@
     :theme="appStore.isDark ? darkTheme : undefined"
     :theme-overrides="themeOverrides"
   >
-    <router-view v-if="Layout" v-slot="{ Component, route: curRoute }">
+    <main v-if="auth.sessionExpired" class="wh-full f-c-c p-16">
+      <n-result status="warning" :title="t('登录已过期，请重新登录')" :description="t('旧页面已关闭。重新登录后，请核对最新的办理记录。')">
+        <template #footer>
+          <n-button type="primary" @click="auth.logout()">
+            {{ t('重新登录') }}
+          </n-button>
+        </template>
+      </n-result>
+    </main>
+    <main v-else-if="permissions.startup === 'loading' || permissions.startup === 'failed'" class="wh-full f-c-c p-16">
+      <n-spin v-if="permissions.startup === 'loading'" :description="t('正在加载用户和菜单')" />
+      <n-result
+        v-else
+        status="error"
+        :title="permissions.roleUnavailable ? t('当前角色不可用') : t('用户或菜单加载失败')"
+        :description="permissions.roleUnavailable ? t('请联系管理员恢复角色后重新加载，或退出登录后选择其他角色。') : t('请检查网络连接后重新加载。')"
+      >
+        <template #footer>
+          <n-space justify="center">
+            <n-button @click="auth.logout()">
+              {{ t('退出登录') }}
+            </n-button>
+            <n-button type="primary" @click="router.replace({ ...permissions.retryTarget, force: true })">
+              {{ t('重新加载') }}
+            </n-button>
+          </n-space>
+        </template>
+      </n-result>
+    </main>
+    <router-view v-else-if="Layout" v-slot="{ Component, route: curRoute }">
       <component :is="Layout">
         <transition name="fade-slide" mode="out-in" appear>
           <KeepAlive :include="keepAliveNames">
@@ -14,21 +43,27 @@
           </KeepAlive>
         </transition>
       </component>
-
-      <LayoutSetting v-if="appStore.layoutSettingVisible" class="fixed right-12 top-1/2 z-999" />
     </router-view>
-    <PersonDetailsDrawer />
+    <template v-if="!auth.sessionExpired">
+      <MenuSearch />
+      <PersonDetailsDrawer />
+    </template>
   </ProConfigProvider>
 </template>
 
 <script setup>
 import { darkTheme } from 'naive-ui'
 import { enUS, ProConfigProvider, zhCN } from 'pro-naive-ui'
-import { LayoutSetting } from '@/components'
+import { onBeforeUnmount } from 'vue'
 import PersonDetailsDrawer from '@/components/common/PersonDetailsDrawer.vue'
-import { language, naiveDateLocale } from '@/i18n'
+import { pruneLists } from '@/composables/listMemory'
+import { installShortcuts } from '@/composables/shortcuts'
+import { language, naiveDateLocale, t } from '@/i18n'
+import MenuSearch from '@/layouts/navigation/MenuSearch.vue'
+import { useNavigation } from '@/layouts/navigation/navigation'
+import { identityKey } from '@/layouts/navigation/preferences'
 import { routeTabKey } from '@/router/routeTabKey'
-import { useAppStore, useTabStore } from '@/store'
+import { useAppStore, useAuthStore, usePermissionStore, useTabStore } from '@/store'
 
 const proLocale = computed(() => language.value === 'en-US'
   ? enUS
@@ -49,7 +84,24 @@ function getLayout(name) {
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
+const nav = useNavigation()
+onBeforeUnmount(nav.bind(router))
+onBeforeUnmount(installShortcuts(
+  () => !auth.sessionExpired && nav.entries.size > 0 && ![
+    'Login',
+    '403',
+    '404',
+    'UnmatchedRoute',
+  ].includes(route.name),
+  () => {
+    if (nav.open)
+      document.querySelector('[data-menu-search] input')?.focus()
+    else nav.open = true
+  },
+))
 const appStore = useAppStore()
+const permissions = usePermissionStore()
 const themeOverrides = computed(() => ({
   ...appStore.naiveThemeOverrides,
   DataTable: {
@@ -67,6 +119,9 @@ const Layout = computed(() => {
 })
 
 const tabStore = useTabStore()
+watchEffect(() => {
+  pruneLists(identityKey(), new Set(tabStore.tabs.map(item => item.key ?? item.path)), permissions.resourcesByCode)
+})
 const keepAliveNames = computed(() => {
   return tabStore.tabs.filter(item => item.keepAlive).map(item => item.name)
 })

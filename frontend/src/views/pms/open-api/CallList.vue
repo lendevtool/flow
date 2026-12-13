@@ -2,7 +2,7 @@
   <div class="h-full flex flex-col">
     <n-alert v-if="failed" type="error" class="mb-12 shrink-0">
       {{ t('调用记录加载失败') }}
-      <n-button text @click="reload">
+      <n-button text @click="table?.retry()">
         {{ t('重试') }}
       </n-button>
     </n-alert>
@@ -18,10 +18,12 @@
     <MeCrud
       ref="table"
       v-model:query-items="filters"
+      failure-mode="external"
       :columns="columns"
       :page-size="20"
       :scroll-x="1160"
       :get-data="loadCalls"
+      :scope="{ appId }"
       :query-disabled="invalidRange"
       class="min-h-0 flex-1"
       @update:query-failed="failed = $event"
@@ -144,8 +146,8 @@ const columns = computed<DataTableColumns<CallRecord>>(() => [
   },
 ])
 
-function loadCalls({ dates, endpointId, requestId, result, ...page }: Filters & PageQuery) {
-  return api.calls(props.appId, {
+function loadCalls({ appId, dates, endpointId, requestId, result, ...page }: Filters & PageQuery & { appId: number }) {
+  return api.calls(appId, {
     ...page,
     ...callTimeRange(dates),
     endpointId: endpointId ?? undefined,
@@ -155,7 +157,7 @@ function loadCalls({ dates, endpointId, requestId, result, ...page }: Filters & 
 }
 
 function reload() {
-  return table.value?.handleSearch(true)
+  return table.value?.refresh()
 }
 
 async function loadEndpoints() {
@@ -179,7 +181,10 @@ async function loadEndpoints() {
   }
 }
 
-watch(() => props.grantsRevision, loadEndpoints)
+watch([
+  () => props.appId,
+  () => props.grantsRevision,
+], loadEndpoints)
 onMounted(() => {
   void loadEndpoints()
   void reload()

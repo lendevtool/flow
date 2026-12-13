@@ -63,16 +63,18 @@
             </n-alert>
             <n-alert v-if="appsFailed" type="error" class="mb-12 shrink-0">
               {{ t('加载失败') }}
-              <n-button text @click="appsTable?.handleSearch(true)">
+              <n-button text @click="appsTable?.retry()">
                 {{ t('重试') }}
               </n-button>
             </n-alert>
             <MeCrud
               ref="appsTable"
+              failure-mode="external"
               :columns="columns"
               :page-size="20"
               :scroll-x="680"
               :get-data="loadApps"
+              :scope="{ endpointId: initial.id }"
               class="min-h-0 flex-1"
               @update:query-failed="appsFailed = $event"
             />
@@ -197,10 +199,10 @@ async function reloadEndpoint() {
   }
 }
 
-async function loadApps(page: PageQuery) {
+async function loadApps({ endpointId, ...page }: PageQuery & { endpointId: number }) {
   const id = ++appsQueryId
   appsReady.value = false
-  const response = await api.endpointApps(props.initial.id, page)
+  const response = await api.endpointApps(endpointId, page)
   if (id === appsQueryId)
     appsReady.value = true
   return response
@@ -254,7 +256,7 @@ async function updateEndpoint(action: () => Promise<{ data: Endpoint }>) {
   catch (error) {
     if (isConflict(error)) {
       void reloadEndpoint()
-      void appsTable.value?.handleSearch(true)
+      void appsTable.value?.refresh()
       emit('changed')
       return true
     }

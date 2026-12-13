@@ -198,7 +198,7 @@ public class MailService {
     /**
      * 归档超时遗留的提交状态，外部服务结果未知时由日志保留该事实。
      */
-    @Scheduled(fixedDelayString = "${flow.mail.recovery-interval-ms:60000}")
+    @Scheduled(scheduler = "maintenanceScheduler", fixedDelayString = "${flow.mail.recovery-interval-ms:60000}")
     public void recoverAbandonedSends() {
         int count = store.expire(clock.instant().minus(RECOVERY_AGE));
         if (count > 0) {

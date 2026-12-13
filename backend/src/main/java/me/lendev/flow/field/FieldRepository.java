@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Optional;
 
 import com.mybatisflex.core.query.QueryWrapper;
-import com.mybatisflex.core.util.UpdateEntity;
+import com.mybatisflex.core.update.UpdateWrapper;
 import lombok.RequiredArgsConstructor;
 import me.lendev.flow.common.response.Page;
 import me.lendev.flow.field.mapper.FieldMapper;
@@ -42,6 +42,11 @@ public class FieldRepository {
         return Optional.ofNullable(mapper.find(id, lock)).map(this::definition);
     }
 
+    Optional<FieldEditSnapshot> edit(long id, boolean lock) {
+        return Optional.ofNullable(mapper.find(id, lock))
+                .map(row -> new FieldEditSnapshot(row.getId(), definition(row).config(), row.getEditRevision()));
+    }
+
     List<Definition> findByCodes(List<String> codes) {
         if (codes.isEmpty()) {
             return List.of();
@@ -53,16 +58,22 @@ public class FieldRepository {
     public long insert(Config config, long actor) {
         var row = new FieldDefinition();
         row.setCode(config.code());
+        row.setEditRevision(0L);
         row.setCreatedBy(actor);
         applyConfig(row, config, actor);
         mapper.insertSelective(row);
         return row.getId();
     }
 
-    public void update(long id, Config config, long actor) {
-        var row = UpdateEntity.of(FieldDefinition.class, id);
-        applyConfig(row, config, actor);
-        mapper.update(row);
+    /**
+     * 按行版本替换配置，UpdateWrapper 保留显式置空的字段。
+     */
+    int update(long id, Config config, long actor, long revision) {
+        var update = UpdateWrapper.of(FieldDefinition.class);
+        applyConfig(update.toEntity(), config, actor);
+        update.set(FIELD_DEFINITION.EDIT_REVISION, FIELD_DEFINITION.EDIT_REVISION.add(1));
+        return mapper.updateByQuery(update.toEntity(), QueryWrapper.create().where(FIELD_DEFINITION.ID.eq(id))
+                .and(FIELD_DEFINITION.EDIT_REVISION.eq(revision)));
     }
 
     public void delete(long id) {

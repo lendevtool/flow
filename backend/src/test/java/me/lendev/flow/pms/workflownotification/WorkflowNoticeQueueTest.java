@@ -34,6 +34,7 @@ import me.lendev.flow.pms.notificationgroup.WorkflowSceneCatalog;
 import me.lendev.flow.pms.workflownotification.WorkflowNoticeQueue.SceneTrigger;
 import me.lendev.flow.pms.workflownotification.WorkflowNoticeQueue.TaskTrigger;
 import me.lendev.flow.support.JdbcFixtureConfiguration;
+import me.lendev.flow.support.WorkflowMailFixture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -184,7 +185,7 @@ class WorkflowNoticeQueueTest {
     @Test
     void recoversAnAcceptedSendAfterTheTaskClosesAndTheRecipientChanges() {
         int userId = user("original@example.com");
-        var mailFixture = enableTaskMail();
+        var mailFixture = WorkflowMailFixture.enableTaskMail(jdbc);
         long id = enqueueTask(userId);
         var lease = progress.claim(id);
         var frozen = progress.mailRequest(lease, userId);
@@ -216,7 +217,7 @@ class WorkflowNoticeQueueTest {
     @Test
     void retryBudgetExhaustionRetainsTheUnconfirmedMailLog() {
         int userId = user("pending@example.com");
-        var mailFixture = enableTaskMail();
+        var mailFixture = WorkflowMailFixture.enableTaskMail(jdbc);
         long id = enqueueTask(userId);
         var reserved = reserve(id, userId, mailFixture, new Recipient("pending@example.com", "收件人"));
         assertTrue(mailStore.claim(reserved.details().getFirst().id()));
@@ -309,7 +310,7 @@ class WorkflowNoticeQueueTest {
     @Test
     void optionalMailWithoutAnAddressSkipsWhileTheTaskMessageRemainsWritten() {
         int userId = user(null);
-        enableTaskMail();
+        WorkflowMailFixture.enableTaskMail(jdbc);
         long id = enqueueTask(userId);
 
         worker.deliver(id);
@@ -320,7 +321,7 @@ class WorkflowNoticeQueueTest {
     @Test
     void closeBeforeFreezingMailAssessesTheTaskAndSkipsTheSend() {
         int userId = user("future@example.com");
-        enableTaskMail();
+        WorkflowMailFixture.enableTaskMail(jdbc);
         long id = enqueueTask(userId);
         jdbc.update("UPDATE wb_todo SET status='CANCELLED' WHERE assigneeUserId=?", userId);
 
@@ -332,7 +333,7 @@ class WorkflowNoticeQueueTest {
     @Test
     void disableBeforeFreezingMailSkipsEvenWhenAnAddressExists() {
         int userId = user("future@example.com");
-        enableTaskMail();
+        WorkflowMailFixture.enableTaskMail(jdbc);
         long id = enqueueTask(userId);
         jdbc.update("UPDATE `user` SET enable=FALSE WHERE id=?", userId);
 
@@ -344,7 +345,7 @@ class WorkflowNoticeQueueTest {
     @Test
     void staleFifthAttemptWithFrozenParametersAndNoLogNeverResubmits() {
         int userId = user("future@example.com");
-        enableTaskMail();
+        WorkflowMailFixture.enableTaskMail(jdbc);
         long id = enqueueTask(userId);
         jdbc.update("UPDATE wf_notification_delivery SET attempt_count=4 WHERE id=?", id);
         var fifth = progress.claim(id);
@@ -430,7 +431,7 @@ class WorkflowNoticeQueueTest {
     @Test
     void exhaustedInboxAttemptMarksUnfinishedChannelsFailed() {
         int userId = user("late@example.com");
-        var setup = enableTaskMail();
+        var setup = WorkflowMailFixture.enableTaskMail(jdbc);
         group(userId);
         jdbc.update("UPDATE sys_notification_scene SET mail_template_id=? WHERE scene_code=?", setup.template(), trigger.sceneCode());
         enqueue();
@@ -460,7 +461,7 @@ class WorkflowNoticeQueueTest {
     }
 
     private long enqueueTaskWithMail(int userId) {
-        enableTaskMail();
+        WorkflowMailFixture.enableTaskMail(jdbc);
         return enqueueTask(userId);
     }
 
@@ -510,25 +511,7 @@ class WorkflowNoticeQueueTest {
         return jdbc.queryForObject("SELECT id FROM wf_notification_delivery WHERE task_id=?", Long.class, task);
     }
 
-    private MailFixture enableTaskMail() {
-        String mailCode = UUID.randomUUID().toString();
-        jdbc.update("""
-                INSERT INTO sys_mail_account (code,name,provider,mailboxAddress,configJson,credentialCiphertext,
-                    createdBy,createdAt,updatedBy,updatedAt)
-                VALUES (?, 'Sender','GRAPH','send@example.com','{}','encrypted',1,CURRENT_TIMESTAMP,1,CURRENT_TIMESTAMP)
-                """, mailCode);
-        long account = jdbc.queryForObject("SELECT id FROM sys_mail_account WHERE code=?", Long.class, mailCode);
-        jdbc.update("""
-                INSERT INTO sys_mail_template (code,name,accountId,subjectTemplate,bodyTemplate,
-                    createdBy,createdAt,updatedBy,updatedAt)
-                VALUES (?, 'Notice',?,'Subject','Body',1,CURRENT_TIMESTAMP,1,CURRENT_TIMESTAMP)
-                """, mailCode, account);
-        long template = jdbc.queryForObject("SELECT id FROM sys_mail_template WHERE code=?", Long.class, mailCode);
-        jdbc.update("UPDATE sys_notification_scene SET mail_template_id=? WHERE scene_code='workflow.task.assigned'", template);
-        return new MailFixture(account, template, mailCode);
-    }
-
-    private MailStore.StoredSend reserve(long id, int userId, MailFixture fixture, Recipient recipient) {
+    private MailStore.StoredSend reserve(long id, int userId, WorkflowMailFixture fixture, Recipient recipient) {
         var reservation = new SendReservation(fixture.account(), fixture.template(), fixture.code(), fixture.code(), 1,
                 "send@example.com", Provider.GRAPH, SendMode.INDIVIDUAL, "SYSTEM:WORKFLOW_NOTIFICATION", "wf-notify:" + id,
                 "wf-notify:" + id + ":" + userId, "a".repeat(64), 1);
@@ -537,9 +520,6 @@ class WorkflowNoticeQueueTest {
 
     private void expireLease(long id) {
         jdbc.update("UPDATE wf_notification_delivery SET lease_expires_at=? WHERE id=?", "2000-01-01 00:00:00", id);
-    }
-
-    private record MailFixture(long account, long template, String code) {
     }
 
     private void enqueue() {

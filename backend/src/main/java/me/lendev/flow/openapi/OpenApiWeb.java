@@ -42,7 +42,7 @@ import tools.jackson.core.JacksonException;
  */
 @Slf4j
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(OpenApiProperties.class)
+@EnableConfigurationProperties({OpenApiProperties.class, OpenApiCallProperties.class})
 @RequiredArgsConstructor
 class OpenApiWeb implements WebMvcConfigurer {
     private final OpenApiAuthorization authorization;

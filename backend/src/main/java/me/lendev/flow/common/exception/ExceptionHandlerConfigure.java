@@ -93,6 +93,11 @@ public class ExceptionHandlerConfigure {
         return response(HttpStatus.CONFLICT, 409, message(exception.getMessage(), locale), locale);
     }
 
+    @ExceptionHandler
+    public ResponseEntity<R<Void>> editConflict(EditRevisionConflictException exception, Locale locale) {
+        return response(HttpStatus.CONFLICT, 409, message(exception.getMessage(), locale), locale);
+    }
+
     @ExceptionHandler(me.lendev.flow.policy.PolicyConflictException.class)
     public ResponseEntity<R<Void>> policyConflict(Locale locale) {
         return response(HttpStatus.CONFLICT, 409, message("error.policy.conflict", locale), locale);

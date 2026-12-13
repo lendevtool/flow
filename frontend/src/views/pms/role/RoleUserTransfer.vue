@@ -24,6 +24,7 @@
         <template v-for="side in sides" :key="side.label">
           <NCard tag="section" size="small" class="min-w-0" :title="t(side.label)" :aria-label="t(side.label)">
             <template #header-extra>
+              <span v-if="side.checked.length" class="mr-8">{{ t('已选 {0} 人', side.checked.length) }}</span>
               <NTag v-if="!side.failed && !side.loading" size="small" round>
                 {{ side.total }}
               </NTag>
@@ -108,7 +109,7 @@
                   {{ t('移出') }}
                 </NButton>
               </template>
-              {{ t('确认移出 {0} 名用户？', assigned.checked.length) }}
+              {{ t('确认从「{0}」移出 {1} 名用户？', roleName || roleId, assigned.checked.length) }}
             </NPopconfirm>
           </div>
         </template>

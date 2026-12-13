@@ -2,8 +2,10 @@ import { cloneDeep } from 'lodash-es'
 import api from '@/api'
 import { basePermissions } from '@/settings'
 
-export async function getUserInfo() {
-  const res = await api.getUser()
+export async function getUserInfo(handlesAuth = false) {
+  const res = await api.getUser(handlesAuth)
+  if (res?.data?.id == null)
+    throw new TypeError('Invalid user response')
   const { id, username, nameEn, profile, roles, currentRole, loginMethod, appearance } = res.data || {}
   return {
     id,
@@ -22,13 +24,11 @@ export async function getUserInfo() {
 }
 
 export async function getPermissions() {
-  let asyncPermissions = []
-  try {
-    const res = await api.getRolePermissions()
-    asyncPermissions = res?.data || []
+  const { data } = await api.getRolePermissions()
+  if (!Array.isArray(data))
+    throw new TypeError('Invalid permission tree')
+  return {
+    menus: cloneDeep(basePermissions).concat(data),
+    empty: !data.some(item => item.type === 'MENU' && item.enable),
   }
-  catch (error) {
-    console.error(error)
-  }
-  return cloneDeep(basePermissions).concat(asyncPermissions)
 }

@@ -2,15 +2,20 @@
   <CommonPage>
     <template #action>
       <div class="flex gap-10">
-        <NButton v-if="can('AuditExport') && tab === 'logs'" secondary :loading="exporting" @click="exportLogs">
-          <i class="i-fe:download mr-6" />{{ t('导出当前筛选') }}
+        <NButton v-if="can('AuditExport') && tab === 'logs'" secondary :loading="exporting" :disabled="!canExport" @click="exportLogs">
+          <i class="i-fe:download mr-6" />{{ t('导出已查询结果') }}
         </NButton>
         <NButton secondary :loading="loading" @click="refresh">
           <i class="i-fe:refresh-cw mr-6" />{{ t('刷新') }}
         </NButton>
       </div>
     </template>
-    <n-alert :type="counts.DEAD ? 'warning' : 'info'" :show-icon="false" class="mb-20">
+    <n-alert v-if="statusFailed" type="warning" class="mb-12">
+      {{ t('日志处理状态读取失败') }} <NButton text @click="loadStatus">
+        {{ t('重试') }}
+      </NButton>
+    </n-alert>
+    <n-alert v-else :type="counts.DEAD ? 'warning' : 'info'" :show-icon="false" class="mb-20">
       <template v-if="pending || counts.DEAD">
         {{ t('{0} 条操作等待整理，{1} 条需人工处理。', pending, counts.DEAD || 0) }}
         <span v-if="oldest">{{ t('最早待处理：{0}。', timeText(oldest)) }}</span>
@@ -21,6 +26,11 @@
     </n-alert>
     <n-tabs v-model:value="tab" type="line" @update:value="tabChanged">
       <n-tab-pane name="logs" :tab="t('操作记录')">
+        <n-alert v-if="optionsFailed" type="warning" class="mb-12">
+          {{ t('筛选选项读取失败') }} <NButton text @click="loadOptions">
+            {{ t('重试') }}
+          </NButton>
+        </n-alert>
         <n-form label-placement="top" size="small" @submit.prevent="search">
           <div class="audit-filters">
             <n-form-item :label="t('操作时间（默认最近7天）')">
@@ -77,17 +87,25 @@
             <span class="ml-auto text-12 opacity-50">{{ t('时间按本地时区显示；单次最多查询90天、导出5000条摘要。') }}</span>
           </div>
         </n-form>
+        <n-space class="mb-12">
+          <NTag v-for="item in summary" :key="item">
+            {{ item }}
+          </NTag>
+          <n-text v-if="unapplied" type="warning">
+            {{ t('筛选条件已变更，请先查询再导出') }}
+          </n-text>
+        </n-space>
         <n-alert v-if="error" type="error" class="mb-12">
           {{ error }}
         </n-alert>
-        <n-data-table :columns="columns" :data="rows" :loading="loading" :pagination="false" :row-key="row => row.id" :scroll-x="1330" :single-line="false" :size="appStore.tableSize">
+        <n-data-table v-if="loaded || loading" :columns="columns" :data="rows" :loading="loading" :pagination="false" :row-key="row => row.id" :scroll-x="1330" :single-line="false" :size="appStore.tableSize">
           <template #empty>
             <n-empty :description="t('当前筛选下暂无操作记录')" />
           </template>
         </n-data-table>
-        <div class="mt-20 flex items-center justify-between gap-12">
+        <div v-if="loaded" class="mt-20 flex items-center justify-between gap-12">
           <span class="text-13 opacity-50">{{ t('共 {0} 条记录', total) }}</span>
-          <n-pagination v-model:page="page" v-model:page-size="pageSize" :item-count="total" :page-sizes="[10, 20, 50, 100]" show-size-picker @update:page="loadLogs" @update:page-size="search" />
+          <n-pagination v-model:page="page" v-model:page-size="pageSize" :item-count="total" :page-sizes="[10, 20, 50, 100]" show-size-picker @update:page="loadLogs" @update:page-size="resize" />
         </div>
       </n-tab-pane>
       <n-tab-pane v-if="can('AuditRetry')" name="queue" :tab="t('投递异常')" display-directive="if">
@@ -144,6 +162,12 @@ const page = ref(1)
 const pageSize = ref(20)
 const loading = ref(false)
 const exporting = ref(false)
+const optionsFailed = ref(false)
+const statusFailed = ref(false)
+const applied = ref(queryParams(filters))
+const loaded = ref(false)
+const unapplied = computed(() => JSON.stringify(queryParams(filters)) !== JSON.stringify(applied.value))
+const canExport = computed(() => loaded.value && !loading.value && !exporting.value && !unapplied.value)
 const error = ref('')
 const counts = ref({})
 const oldest = ref(null)
@@ -256,6 +280,39 @@ const objectTypes = computed(() => [
     t('日志导出'),
   ],
 ].map(([value, label]) => ({ value, label })))
+const summary = computed(() => {
+  const labels = {
+    actorKeyword: '操作者 / 声称账号',
+    actorId: '操作者 ID',
+    moduleCode: '模块',
+    operationCode: '具体操作',
+    result: '结果',
+    objectType: '对象类型',
+    objectId: '对象 ID',
+    objectCode: '对象编码',
+    parentType: '所属对象类型',
+    parentId: '所属对象 ID',
+    requestId: '请求 ID',
+    operationId: '同次操作 ID',
+    startTime: '开始时间',
+    endTime: '结束时间',
+  }
+  return Object.entries(applied.value).filter(([key]) => labels[key]).map(([key, value]) => {
+    const options = {
+      moduleCode: modules.value,
+      operationCode: operations.value,
+      result: results.value,
+      objectType: objectTypes.value,
+    }
+    const label = key.endsWith('Time')
+      ? timeText(value)
+      : options[key]?.find(item => item.value === value)?.label ?? value
+    return [
+      t(labels[key]),
+      label,
+    ].join(' · ')
+  })
+})
 const columns = computed(() => [
   {
     title: t('操作时间'),
@@ -330,20 +387,26 @@ async function loadStatus() {
   try {
     const { data } = await api.status()
     if (own === statusGeneration) {
+      statusFailed.value = false
       counts.value = data.counts
       oldest.value = data.oldestPendingAt
     }
   }
-  catch { /* The log list remains usable when backlog metrics are temporarily unavailable. */ }
+  catch {
+    if (own === statusGeneration)
+      statusFailed.value = true
+  }
 }
 async function loadLogs() {
+  loaded.value = false
   const own = ++generation
   loading.value = true
   error.value = ''
   loadStatus()
   try {
-    const { data } = await api.logs(queryParams(filters, page.value, pageSize.value))
+    const { data } = await api.logs({ ...applied.value, pageNo: page.value, pageSize: pageSize.value })
     if (own === generation) {
+      loaded.value = true
       rows.value = data.pageData
       total.value = data.total
     }
@@ -363,11 +426,18 @@ async function loadLogs() {
 async function loadOptions() {
   try {
     const { data } = await api.options()
+    optionsFailed.value = false
     options.value = data
   }
-  catch { /* Stable operation codes remain visible in the table. */ }
+  catch {
+    optionsFailed.value = true
+  }
 }
 function search() {
+  applied.value = queryParams(filters)
+  resize()
+}
+function resize() {
   page.value = 1
   loadLogs()
 }
@@ -401,10 +471,12 @@ function operationHistory(operationId) {
   search()
 }
 async function exportLogs() {
+  if (!canExport.value)
+    return
   exporting.value = true
   error.value = ''
   try {
-    const csv = await api.export(queryParams(filters))
+    const csv = await api.export({ ...applied.value })
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a')
     link.href = url

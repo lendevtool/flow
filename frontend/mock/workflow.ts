@@ -89,6 +89,8 @@ export function createWorkflow(todos: Map<number, Todo>, fields: MockFields, dir
       nodeKey: task?.nodeKey ?? null,
       targetNodeKey: null,
       actorName: demoUser.name,
+      stepTitle: run.detail.definition.nodes.find(node => node.key === task?.nodeKey)?.title ?? null,
+      roleName: task ? demoRole.name : null,
       identity: task?.identity ?? null,
       reason: null,
       opinion: null,

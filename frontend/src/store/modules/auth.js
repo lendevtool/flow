@@ -1,13 +1,17 @@
 import { defineStore } from 'pinia'
+import { clearEditors } from '@/composables/useDirtyGuard'
+import { clearRecent } from '@/layouts/navigation/preferences'
 import { usePermissionStore, useRouterStore, useTabStore, useUserStore } from '@/store'
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     accessToken: undefined,
+    sessionExpired: false,
     passwordChangeRequired: false,
   }),
   actions: {
     setToken({ accessToken, passwordChangeRequired = false }) {
+      this.sessionExpired = false
       this.accessToken = accessToken
       this.passwordChangeRequired = passwordChangeRequired
     },
@@ -22,11 +26,14 @@ export const useAuthStore = defineStore('auth', {
       })
     },
     async switchCurrentRole(data) {
-      this.resetLoginState()
+      this.resetLoginState(true)
       await nextTick()
       this.setToken(data)
     },
-    resetLoginState() {
+    resetLoginState(switchingRole = false) {
+      if (!switchingRole)
+        clearRecent()
+      clearEditors()
       const { resetUser } = useUserStore()
       const { resetRouter } = useRouterStore()
       const { resetPermission, accessRoutes } = usePermissionStore()
@@ -49,5 +56,6 @@ export const useAuthStore = defineStore('auth', {
   },
   persist: {
     key: 'vue-naivue-admin_auth',
+    pick: ['accessToken', 'passwordChangeRequired'],
   },
 })

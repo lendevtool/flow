@@ -1,6 +1,6 @@
 import type { ListFilters, MailStatus, Provider, SendMode } from './api'
-import { NTag } from 'naive-ui'
 import { h } from 'vue'
+import StatusTag from '@/components/common/StatusTag.vue'
 import { t } from '@/i18n'
 import { formatDateTime } from '@/utils'
 
@@ -24,18 +24,25 @@ const statusInfo: Record<MailStatus, { label: string, type: 'default' | 'info' |
 }
 
 export function statusLabel(status: MailStatus) {
-  return t(statusInfo[status].label)
+  return statusInfo[status]
+    ? t(statusInfo[status].label)
+    : t('状态待确认')
 }
 
 export function statusTag(status: MailStatus) {
-  return h(NTag, { size: 'small', type: statusInfo[status].type }, () => statusLabel(status))
+  return h(StatusTag, {
+    label: status
+      ? statusLabel(status)
+      : null,
+    type: statusInfo[status]?.type,
+  })
 }
 
 export function enableTag(enabled: boolean) {
-  return h(NTag, {
-    size: 'small',
+  return h(StatusTag, {
+    label: t(enabled ? '启用' : '停用'),
     type: enabled ? 'success' : 'default',
-  }, () => t(enabled ? '启用' : '停用'))
+  })
 }
 
 export function statusOptions() {

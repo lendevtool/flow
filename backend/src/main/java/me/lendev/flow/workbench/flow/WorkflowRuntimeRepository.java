@@ -1,5 +1,6 @@
 package me.lendev.flow.workbench.flow;
 
+import static com.mybatisflex.core.query.QueryMethods.column;
 import static me.lendev.flow.workbench.flow.entity.table.FlowDefinitionTableDef.FLOW_DEFINITION;
 import static me.lendev.flow.workbench.flow.entity.table.FlowInstanceTableDef.FLOW_INSTANCE;
 import static me.lendev.flow.workbench.flow.entity.table.WorkflowAttemptTableDef.WORKFLOW_ATTEMPT;
@@ -17,8 +18,11 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
+import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import me.lendev.flow.common.mybatis.QueryBatches;
 import me.lendev.flow.common.response.Page;
 import me.lendev.flow.workbench.flow.WorkflowRuntimeModels.InstanceFilters;
 import me.lendev.flow.workbench.flow.WorkflowRuntimeModels.Scope;
@@ -58,10 +62,73 @@ class WorkflowRuntimeRepository {
     }
 
     /**
-     * 按现有全部实例范围的可见性规则检查某个新版实例，无需加载运行数据。
+     * 消息页与流程全部实例列表共用新版实例及可见性条件。
      */
-    boolean visible(long id, int viewer, boolean manager) {
-        return instances.selectCountByQuery(scoped(runtime().and(FLOW_INSTANCE.ID.eq(id)), viewer, manager, Scope.ALL)) > 0;
+    Set<Long> visibleIds(Set<Long> ids, int viewer, boolean manager) {
+        if (ids.isEmpty()) return Set.of();
+        var query = scoped(runtime().and(FLOW_INSTANCE.ID.in(ids)), viewer, manager, Scope.ALL);
+        return Set.copyOf(instances.selectObjectListByQueryAs(query.select(FLOW_INSTANCE.ID), Long.class));
+    }
+
+    List<WorkflowTaskMapper.NoticeTarget> noticeTargets(List<Long> ids) {
+        return ids.isEmpty() ? List.of() : tasks.noticeTargets(ids);
+    }
+
+    @Data
+    static class ProgressRow {
+        private Long id;
+        private String sourceModule;
+        private String businessType;
+        private String businessId;
+        private FlowModels.RunStatus status;
+        private String latestEvent;
+    }
+
+    /**
+     * 与 history 共用时间及主键倒序。每个实例只取第一条事件类型，不加载表单和历史正文。
+     */
+    List<ProgressRow> progressRows(Set<Long> ids) {
+        return QueryBatches.byId(ids, batch -> {
+            var latest = QueryWrapper.create().select(WORKFLOW_EVENT.EVENT_TYPE).from(WORKFLOW_EVENT)
+                    .where(WORKFLOW_EVENT.FLOW_INSTANCE_ID.eq(FLOW_INSTANCE.ID))
+                    .orderBy(WORKFLOW_EVENT.CREATED_AT.desc(), WORKFLOW_EVENT.ID.desc()).limit(1);
+            return instances.selectListByQueryAs(runtime().select(FLOW_INSTANCE.ID, FLOW_INSTANCE.SOURCE_MODULE,
+                            FLOW_INSTANCE.BUSINESS_TYPE, FLOW_INSTANCE.BUSINESS_ID, FLOW_INSTANCE.STATUS,
+                            column(latest).as("latestEvent")).from(FLOW_INSTANCE).and(FLOW_INSTANCE.ID.in(batch)),
+                    ProgressRow.class);
+        });
+    }
+
+    @Data
+    static class ProgressStage {
+        private long flowInstanceId;
+        private String nodeKey;
+        private int stageNo;
+        private int attemptNo;
+        private String status;
+        private String roleName;
+        private Long taskId;
+    }
+
+    /**
+     * 保持详情的轮次主键顺序，使用左连接标记本人未办节点，不读取任务内容。
+     */
+    List<ProgressStage> progressStages(Set<Long> ids, Set<Long> withHistory, int actor) {
+        return QueryBatches.byId(ids, batch -> {
+            var active = WORKFLOW_ATTEMPT.STATUS.in(WorkflowRuntimeModels.AttemptStatus.ACTIVE.name(),
+                    WorkflowRuntimeModels.AttemptStatus.WAITING_ASSIGNMENT.name());
+            var history = batch.stream().filter(withHistory::contains).toList();
+            if (!history.isEmpty()) active = active.or(WORKFLOW_ATTEMPT.FLOW_INSTANCE_ID.in(history));
+            var query = QueryWrapper.create().select(WORKFLOW_ATTEMPT.FLOW_INSTANCE_ID, WORKFLOW_ATTEMPT.NODE_KEY,
+                            WORKFLOW_ATTEMPT.STAGE_NO, WORKFLOW_ATTEMPT.ATTEMPT_NO, WORKFLOW_ATTEMPT.STATUS,
+                            WORKFLOW_ATTEMPT.ROLE_NAME, WORKFLOW_TASK.ID.as("taskId"))
+                    .from(WORKFLOW_ATTEMPT).leftJoin(WORKFLOW_TASK)
+                    .on(WORKFLOW_TASK.NODE_INSTANCE_ID.eq(WORKFLOW_ATTEMPT.ID)
+                            .and(WORKFLOW_TASK.ASSIGNEE_USER_ID.eq(actor)).and(WORKFLOW_TASK.PROCESSED_AT.isNull()))
+                    .where(WORKFLOW_ATTEMPT.FLOW_INSTANCE_ID.in(batch)).and(active)
+                    .orderBy(WORKFLOW_ATTEMPT.ID.asc());
+            return attempts.selectListByQueryAs(query, ProgressStage.class);
+        });
     }
 
     /**
@@ -263,17 +330,17 @@ class WorkflowRuntimeRepository {
     }
 
     /**
+     * 批量定位用于确定锁顺序的本人主办任务。
+     */
+    List<WorkflowTaskMapper.ForwardCandidate> forwardCandidates(List<Long> todoIds, int actor) {
+        return todoIds.isEmpty() ? List.of() : tasks.forwardCandidates(todoIds, actor);
+    }
+
+    /**
      * 按统一待办 ID 定位流程任务。
      */
     Optional<WorkflowTask> byTodo(long todoId) {
         return Optional.ofNullable(tasks.selectOneByQuery(QueryWrapper.create().where(WORKFLOW_TASK.TODO_ID.eq(todoId))));
-    }
-
-    /**
-     * 按流程任务主键定位任务。
-     */
-    Optional<WorkflowTask> task(long taskId) {
-        return Optional.ofNullable(tasks.selectOneById(taskId));
     }
 
     /**

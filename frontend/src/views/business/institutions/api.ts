@@ -1,4 +1,5 @@
 import { request } from '@/utils/http'
+import { inlineDenied } from '@/utils/http/permission'
 
 interface Response<T> {
   data: T
@@ -83,6 +84,10 @@ export interface ChangeWrite {
 }
 
 const prefix = '/institutions'
+const inlineConflict = {
+  silentCodes: [...inlineDenied.silentCodes, 409],
+  headers: {},
+}
 const inlineErrors = { needTip: false, headers: {} }
 
 export default {
@@ -93,9 +98,9 @@ export default {
   detail: (id: number, signal: AbortSignal): Promise<Response<Institution>> =>
     request.get(`${prefix}/${id}`, { ...inlineErrors, signal }),
   create: (data: InstitutionWrite): Promise<Response<Institution>> =>
-    request.post(prefix, data),
+    request.post(prefix, data, inlineDenied),
   update: (id: number, data: InstitutionWrite): Promise<Response<Institution>> =>
-    request.put(`${prefix}/${id}`, data),
+    request.put(`${prefix}/${id}`, data, inlineConflict),
   status: (id: number, enabled: boolean, version: number): Promise<Response<Institution>> =>
     request.put(`${prefix}/${id}/status`, { enabled, version }),
   changes: (id: number, params: Paging, signal: AbortSignal): Promise<Response<Page<InstitutionChange>>> =>

@@ -79,6 +79,11 @@ export function newField(dataType: DataType): FieldForm {
 }
 
 /** 类型切换时清除旧类型的规则、字典和默认值，保留通用配置。 */
+export function fieldRules(form: FieldForm) {
+  const rules = Object.fromEntries(Object.keys(emptyRules).map(key => [key, form[key as keyof typeof emptyRules]]))
+  return { ...rules, defaultValue: form.defaultValue }
+}
+
 export function changeFieldType(form: FieldForm, type: DataType): FieldForm {
   return form.dataType === type
     ? form

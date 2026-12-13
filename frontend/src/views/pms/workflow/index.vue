@@ -10,13 +10,14 @@
     <div class="h-full flex flex-col">
       <n-alert v-if="listFailed" type="error" class="mb-12 shrink-0">
         {{ t('加载失败') }}
-        <n-button text @click="table?.handleSearch(true)">
+        <n-button text @click="table?.retry()">
           {{ t('重试') }}
         </n-button>
       </n-alert>
       <MeCrud
         ref="table"
         v-model:query-items="queryItems"
+        failure-mode="external"
         :scroll-x="1100"
         :page-size="20"
         :columns="columns"
@@ -448,7 +449,7 @@ async function saveDraft() {
       await workflowDefinitions.create(payload)
     draft.value = undefined
     window.$message.success(t('草稿已保存'))
-    await table.value?.handleSearch(Boolean(draftId.value))
+    await table.value?.refresh()
   }
   catch {
     // HTTP 拦截器展示请求错误。
@@ -508,7 +509,7 @@ async function confirmTransition(row: WorkflowDefinition) {
           : ''
         if (latestWarning && latestWarning !== warning)
           window.$message.warning(latestWarning)
-        await table.value?.handleSearch(true)
+        await table.value?.refresh()
       }
       catch {
         return false

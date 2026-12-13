@@ -2,12 +2,20 @@ package me.lendev.flow.workbench.flow;
 
 import static me.lendev.flow.workbench.flow.WorkflowBusinessService.sameSource;
 
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
 import me.lendev.flow.common.response.Page;
 import me.lendev.flow.workbench.flow.WorkflowBusinessService.HistoryItem;
+import me.lendev.flow.workbench.flow.WorkflowBusinessService.Progress;
+import me.lendev.flow.workbench.flow.WorkflowBusinessService.ProgressRequest;
 import me.lendev.flow.workbench.flow.WorkflowBusinessService.Snapshot;
+import me.lendev.flow.workbench.flow.WorkflowRuntimeRepository.ProgressRow;
+import me.lendev.flow.workbench.flow.WorkflowRuntimeRepository.ProgressStage;
 import me.lendev.flow.workbench.flow.WorkflowBusinessService.Stage;
 import me.lendev.flow.workbench.flow.WorkflowBusinessService.Summary;
 import me.lendev.flow.workbench.flow.WorkflowBusinessService.Task;
@@ -29,6 +37,44 @@ class WorkflowBusinessInstances {
     private final WorkflowRuns runs;
     private final WorkflowRuntimeRepository runtimeRepository;
     private final WorkflowBusinessRegistry modules;
+
+    /**
+     * 先按来源模块授权，再逐项核对绑定关系，避免同一实例号覆盖不匹配的引用。
+     */
+    Map<Long, Progress> progress(List<ProgressRequest> requests, int actor) {
+        if (requests.isEmpty()) return Map.of();
+        if (actor < 1 || requests.stream().anyMatch(request -> request.instanceId() < 1))
+            throw new TodoNotFoundException();
+        var sources = requests.stream().map(ProgressRequest::source).distinct().collect(Collectors.groupingBy(Source::module));
+        sources.forEach((module, refs) -> {
+            if (!modules.require(module).mayReadAll(refs, actor)) throw new TodoNotFoundException();
+        });
+        var ids = requests.stream().map(ProgressRequest::instanceId).collect(Collectors.toSet());
+        var rows = runtimeRepository.progressRows(ids).stream().collect(Collectors.toMap(ProgressRow::getId, row -> row));
+        for (var request : requests) {
+            var row = rows.get(request.instanceId());
+            if (row == null || !sameSource(request.source(),
+                    new Source(row.getSourceModule(), row.getBusinessType(), row.getBusinessId(), null))) {
+                throw new TodoNotFoundException();
+            }
+        }
+        var history = requests.stream().filter(ProgressRequest::includePastStages)
+                .map(ProgressRequest::instanceId).collect(Collectors.toSet());
+        var stages = runtimeRepository.progressStages(ids, history, actor).stream()
+                .collect(Collectors.groupingBy(ProgressStage::getFlowInstanceId));
+        var result = new HashMap<Long, Progress>();
+        rows.forEach((id, row) -> result.put(id, progress(row, stages.getOrDefault(id, List.of()))));
+        return result;
+    }
+
+    private static Progress progress(ProgressRow row, List<ProgressStage> stages) {
+        var nodes = stages.stream().map(item -> new Stage(item.getNodeKey(), item.getStageNo(),
+                item.getAttemptNo(), item.getStatus(), item.getRoleName())).toList();
+        var assigned = stages.stream().filter(item -> row.getStatus() == FlowModels.RunStatus.RUNNING
+                        && item.getTaskId() != null && WorkflowRuntimeModels.AttemptStatus.ACTIVE.name().equals(item.getStatus()))
+                .map(ProgressStage::getNodeKey).collect(Collectors.toUnmodifiableSet());
+        return new Progress(row.getStatus(), nodes, row.getLatestEvent(), assigned);
+    }
 
     Snapshot read(Source reference, long id, int actor) {
         return snapshot(authorizedFlow(reference, id, actor), actor);

@@ -6,14 +6,8 @@ import static me.lendev.flow.product.ProductRules.REPRICE;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import me.lendev.flow.audit.AuditOperation;
@@ -22,12 +16,12 @@ import me.lendev.flow.audit.Audited;
 import me.lendev.flow.common.exception.BadRequestException;
 import me.lendev.flow.common.response.Page;
 import me.lendev.flow.product.entity.ProductDefinitionRow;
-import me.lendev.flow.workbench.flow.WorkflowBusinessService;
-import me.lendev.flow.workbench.flow.WorkflowBusinessService.TemplateStep;
 import me.lendev.flow.workbench.todo.TodoConflictException;
 import me.lendev.flow.workbench.todo.TodoNotFoundException;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 固定配置修订及其发布的串行流程模板。
@@ -40,7 +34,6 @@ import tools.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 @Slf4j
 class ProductConfigurations {
-
     /**
      * 商品生命周期配置的默认编码。
      */
@@ -61,20 +54,16 @@ class ProductConfigurations {
     /**
      * 配置状态：草稿，可覆盖保存。
      */
-    private static final String DRAFT = "DRAFT";
+    static final String DRAFT = "DRAFT";
     /**
      * 配置状态：已发布，可绑定商品。
      */
-    private static final String PUBLISHED = "PUBLISHED";
-    private static final TypeReference<List<Node>> NODE_TYPE = new TypeReference<>() {
-    };
-    private static final TypeReference<List<Operation>> OPERATION_TYPE = new TypeReference<>() {
-    };
+    static final String PUBLISHED = "PUBLISHED";
 
     private final ProductRepository repository;
-    private final ObjectMapper json;
-    private final WorkflowBusinessService workflows;
-    private final ProductConfigurationAudit audit;
+    private final ProductDefinitionQueries productDefinitionQueries;
+    private final ProductDefinitionPublisher productDefinitionPublisher;
+    private final ProductTime time;
 
     /**
      * 读取配置修订详情。
@@ -84,7 +73,7 @@ class ProductConfigurations {
      * @throws TodoNotFoundException 配置修订不存在
      */
     Config detail(long id) {
-        return resolve(require(repository.definition(id, false)));
+        return productDefinitionQueries.detail(id);
     }
 
     /**
@@ -95,9 +84,7 @@ class ProductConfigurations {
      * @return 最新发布的配置；不存在时返回 {@code null}
      */
     Config latest(String code, boolean lock) {
-        var row = repository.latestDefinition(code, true, lock);
-        if (row == null) return null;
-        return resolve(row);
+        return productDefinitionQueries.latest(code, lock);
     }
 
     /**
@@ -108,7 +95,7 @@ class ProductConfigurations {
      * @return 当前发布的配置；不存在时返回 {@code null}
      */
     Config currentFor(ProductDefinitionRow row, boolean lock) {
-        return latest(row.getCode(), lock);
+        return productDefinitionQueries.currentFor(row, lock);
     }
 
     /**
@@ -119,12 +106,7 @@ class ProductConfigurations {
      * @throws TodoConflictException 没有已发布的配置
      */
     Config startDefinition(boolean lock) {
-        var row = repository.latestPublished(lock);
-        if (row == null) {
-            log.info("新建商品失败：缺少已发布的商品业务节点配置，requestId={}", AuditParticipants.currentRequestId());
-            throw conflict("error.product.configuration.required");
-        }
-        return resolve(row);
+        return productDefinitionQueries.startDefinition(lock);
     }
 
     /**
@@ -135,8 +117,7 @@ class ProductConfigurations {
      * @return 配置详情分页数据
      */
     Page<Config> page(int page, int size) {
-        var rows = repository.definitions(page, size);
-        return mapped(rows, rows.getPageData().stream().map(this::resolve).toList());
+        return productDefinitionQueries.page(page, size);
     }
 
     /**
@@ -151,7 +132,7 @@ class ProductConfigurations {
     @Transactional(rollbackFor = Exception.class)
     public Config create(ConfigWrite request, int actor) {
         var latest = repository.latestDefinition(request.code(), false, true);
-        var now = LocalDateTime.now();
+        var now = time.current();
         var row = new ProductDefinitionRow();
         row.setCode(request.code());
         row.setName(request.name().strip());
@@ -161,7 +142,7 @@ class ProductConfigurations {
         row.setCreatedBy(actor);
         row.setCreatedAt(now);
         row.setUpdatedAt(now);
-        snapshot(row, request.nodes(), unbound(request.operations()));
+        productDefinitionQueries.snapshot(row, request.nodes(), unbound(request.operations()));
         try {
             repository.insert(row);
         } catch (DuplicateKeyException e) {
@@ -191,8 +172,8 @@ class ProductConfigurations {
         expect(row, request.version(), DRAFT);
         if (!row.getCode().equals(request.code())) throw bad("配置编码在创建后固定");
         row.setName(request.name().strip());
-        snapshot(row, request.nodes(), unbound(request.operations()));
-        touch(row);
+        productDefinitionQueries.snapshot(row, request.nodes(), unbound(request.operations()));
+        touch(row, time.current());
         repository.update(row);
         log.info("商品业务节点配置修订已更新，requestId={} definitionId={} code={} revision={} version={}",
                 AuditParticipants.currentRequestId(), row.getId(), row.getCode(), row.getRevision(), row.getVersion());
@@ -214,39 +195,7 @@ class ProductConfigurations {
      */
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public Config publish(long id, long version) {
-        var row = require(repository.definition(id, true));
-        expect(row, version, DRAFT);
-        var config = resolve(row);
-        try {
-            validate(config);
-        } catch (BadRequestException e) {
-            log.info("商品业务节点配置发布校验未通过，requestId={} definitionId={} code={} revision={} reason={}",
-                    AuditParticipants.currentRequestId(), row.getId(), row.getCode(), row.getRevision(), e.getMessage());
-            throw e;
-        }
-        var launch = workflows.publishBusinessTemplate(LAUNCH_TEMPLATE, config.name(), codes(launchSteps(config)),
-                templateSteps(launchSteps(config)));
-        List<Operation> bound = new ArrayList<>();
-        for (var op : config.operations()) {
-            if (!op.enabled()) {
-                bound.add(op);
-                continue;
-            }
-            var template = workflows.publishBusinessTemplate(templateCode(op.kind()), op.title(), codes(op.steps()),
-                    templateSteps(op.steps()));
-            bound.add(op.withTemplate(template.id(), template.revision()));
-        }
-        row.setLaunchDefinitionId(launch.id());
-        row.setStatus(PUBLISHED);
-        row.setPublishedAt(LocalDateTime.now());
-        snapshot(row, config.nodes(), bound);
-        touch(row);
-        repository.update(row);
-        log.info("商品业务节点配置已发布，requestId={} definitionId={} code={} revision={} launchTemplateId={} enabledOperations={}",
-                AuditParticipants.currentRequestId(), row.getId(), row.getCode(), row.getRevision(), launch.id(),
-                bound.stream().filter(Operation::enabled).count());
-        // 两层审计的顺序须分开，流程模板审计在配置审计开始前已经完成。
-        return audit.published(config, resolve(row));
+        return productDefinitionPublisher.publish(id, version);
     }
 
     /**
@@ -264,7 +213,7 @@ class ProductConfigurations {
         var row = require(repository.definition(id, true));
         expect(row, version, PUBLISHED);
         row.setStatus("RETIRED");
-        touch(row);
+        touch(row, time.current());
         repository.update(row);
         log.info("商品业务节点配置已停用，requestId={} definitionId={} code={} revision={}",
                 AuditParticipants.currentRequestId(), row.getId(), row.getCode(), row.getRevision());
@@ -279,11 +228,7 @@ class ProductConfigurations {
      * @throws TodoNotFoundException 入参为 {@code null}
      */
     Config resolve(ProductDefinitionRow row) {
-        require(row);
-        var nodes = json.readValue(row.getNodeTreeJson(), NODE_TYPE);
-        var operations = json.readValue(row.getOperationsJson(), OPERATION_TYPE);
-        return new Config(row.getId().toString(), row.getCode(), row.getRevision(), row.getName(), row.getStatus(),
-                row.getVersion(), orderedNodes(nodes), operations.stream().sorted(Comparator.comparingInt(Operation::order)).toList());
+        return productDefinitionQueries.resolve(row);
     }
 
     /**
@@ -340,112 +285,6 @@ class ProductConfigurations {
     }
 
     /**
-     * 发布前的整体校验：节点层级、同级顺序、步骤权限和运维约束。
-     *
-     * @param config 配置详情
-     * @throws BadRequestException 任一约束不满足
-     */
-    private static void validate(Config config) {
-        var keys = new HashSet<>(Set.of("operation_group"));
-        var roots = config.nodes().stream().filter(node -> node.parentKey() == null).map(Node::key).toList();
-        if (roots.isEmpty()) throw bad("至少需要一个首发节点");
-        contiguous(config.nodes().stream().filter(node -> node.parentKey() == null).map(Node::order).toList());
-        roots.forEach(root -> contiguous(config.nodes().stream().filter(node -> root.equals(node.parentKey())).map(Node::order).toList()));
-        contiguous(config.operations().stream().map(Operation::order).toList());
-        validateLaunch(config, roots, keys);
-        config.operations().forEach(operation -> validateOperation(operation, keys));
-    }
-
-    /**
-     * 校验首发节点：编码唯一、层级最多两级、步骤编码唯一且总数不超过 100。
-     *
-     * @param config 配置详情
-     * @param roots  顶级节点编码列表
-     * @param keys   已占用的编码集合，校验过程中追加节点编码
-     * @throws BadRequestException 任一约束不满足
-     */
-    private static void validateLaunch(Config config, List<String> roots, Set<String> keys) {
-        var editableFields = new HashSet<String>();
-        for (var node : config.nodes()) {
-            if (!keys.add(node.key()) || node.parentKey() != null && !roots.contains(node.parentKey())) {
-                throw bad("业务节点编码须唯一且层级最多两级");
-            }
-            validateLaunchNode(config.nodes(), node, editableFields);
-        }
-        var steps = launchSteps(config);
-        if (steps.size() > 100 || new HashSet<>(steps.stream().map(Step::key).toList()).size() != steps.size()) {
-            throw bad("首发步骤编码须唯一且总数不超过 100");
-        }
-    }
-
-    /**
-     * 校验单个首发节点：分组节点不配置步骤，办理节点至少两步，且同一字段只允许在一个节点中编辑。
-     *
-     * @param nodes          全部节点，用于判断当前节点是否为分组
-     * @param node           待校验节点
-     * @param editableFields 已占用的可编辑字段集合，校验过程中追加
-     * @throws BadRequestException 任一约束不满足
-     */
-    private static void validateLaunchNode(List<Node> nodes, Node node, Set<String> editableFields) {
-        boolean group = nodes.stream().anyMatch(other -> node.key().equals(other.parentKey()));
-        if (group ? !node.steps().isEmpty() : node.steps().size() < 2) {
-            throw bad("分组节点仅汇总，办理节点须配置填报及审批");
-        }
-        checkSteps(node.steps());
-        for (var code : node.steps().stream().flatMap(step -> step.editableFields().stream()).distinct().toList()) {
-            if (!editableFields.add(code)) throw bad("首发字段只允许在一个业务节点中编辑: " + code);
-        }
-    }
-
-    /**
-     * 校验运维节点：编码唯一、至少两步、发起后固定的字段不可编辑，且填报步骤显示必填项。
-     *
-     * @param operation 待校验的运维节点
-     * @param keys      已占用的编码集合，校验过程中追加节点编码
-     * @throws BadRequestException 任一约束不满足
-     */
-    private static void validateOperation(Operation operation, Set<String> keys) {
-        if (!keys.add(operation.key()) || operation.steps().size() < 2) throw bad("运维节点编码须唯一且必须配置审批");
-        checkSteps(operation.steps());
-        var required = REPRICE.equals(operation.kind()) ? Set.of("pcl_next_price", "pcl_reason") : Set.of("pcl_reason");
-        var fixed = Set.of("pcl_price_type", "pcl_currency", "pcl_sku_code");
-        if (operation.steps().stream().flatMap(step -> step.editableFields().stream()).anyMatch(fixed::contains)) {
-            throw bad("运维申请的 SKU、价格类型和币种在发起后固定");
-        }
-        if (!operation.steps().getFirst().visibleFields().containsAll(required))
-            throw bad("运维填报步骤须显示申请必填项目");
-    }
-
-    /**
-     * 校验同级顺序从 1 开始连续且无重复。
-     *
-     * @param order 顺序值列表
-     * @throws BadRequestException 顺序不连续或有重复
-     */
-    private static void contiguous(List<Integer> order) {
-        var sorted = order.stream().sorted().toList();
-        for (int index = 0; index < sorted.size(); index++) {
-            if (sorted.get(index) != index + 1) throw bad("同级节点顺序须从 1 开始连续且无重复");
-        }
-    }
-
-    /**
-     * 校验步骤编码唯一，且字段权限满足可见、可编辑、必填的包含关系。
-     *
-     * @param steps 步骤列表
-     * @throws BadRequestException 编码重复或权限关系不满足
-     */
-    private static void checkSteps(List<Step> steps) {
-        var keys = new HashSet<String>();
-        for (var step : steps) {
-            if (!keys.add(step.key()) || !step.visibleFields().containsAll(step.editableFields())
-                    || !step.editableFields().containsAll(step.requiredFields())) {
-                throw bad("步骤编码重复，或字段权限未满足可见、可编辑及必填关系");
-            }
-        }
-    }
-
-    /**
      * 汇总步骤可见字段编码，去重后作为流程模板的字段范围。
      *
      * @param steps 步骤列表
@@ -453,29 +292,6 @@ class ProductConfigurations {
      */
     static List<String> codes(List<Step> steps) {
         return steps.stream().flatMap(step -> step.visibleFields().stream()).distinct().toList();
-    }
-
-    /**
-     * 将步骤配置转换为流程模板步骤。
-     *
-     * @param steps 步骤列表
-     * @return 模板步骤列表
-     */
-    private static List<TemplateStep> templateSteps(List<Step> steps) {
-        return steps.stream().map(step -> new TemplateStep(step.key(), step.title(), step.roleCode(),
-                step.editableFields(), step.requiredFields())).toList();
-    }
-
-    /**
-     * 将节点和运维配置写入配置行的 JSON 快照字段。
-     *
-     * @param row        配置修订行
-     * @param nodes      首发节点列表
-     * @param operations 运维节点列表
-     */
-    private void snapshot(ProductDefinitionRow row, List<Node> nodes, List<Operation> operations) {
-        row.setNodeTreeJson(json.writeValueAsString(nodes));
-        row.setOperationsJson(json.writeValueAsString(operations));
     }
 
     /**
@@ -494,9 +310,9 @@ class ProductConfigurations {
      *
      * @param row 配置修订行
      */
-    private static void touch(ProductDefinitionRow row) {
+    static void touch(ProductDefinitionRow row, LocalDateTime now) {
         row.setVersion(row.getVersion() + 1);
-        row.setUpdatedAt(LocalDateTime.now());
+        row.setUpdatedAt(now);
     }
 
     /**
@@ -507,7 +323,7 @@ class ProductConfigurations {
      * @param state   期望的状态
      * @throws TodoConflictException 状态或版本不符
      */
-    private static void expect(ProductDefinitionRow row, Long version, String state) {
+    static void expect(ProductDefinitionRow row, Long version, String state) {
         if (!state.equals(row.getStatus()) || !row.getVersion().equals(version))
             throw conflict("error.todo.version-conflict");
     }

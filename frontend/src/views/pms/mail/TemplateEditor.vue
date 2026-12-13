@@ -1,10 +1,10 @@
 <template>
   <n-drawer :show="true" width="min(820px, 100vw)" :mask-closable="!saving" :close-on-esc="!saving" @update:show="close">
     <n-drawer-content :title="t(initial ? '编辑邮件模板' : '新增邮件模板')" :closable="!saving">
-      <n-form :disabled="saving" label-placement="top">
+      <n-form :disabled="saving" label-placement="left" label-align="left" label-width="clamp(84px, 22vw, 112px)">
         <div class="template-grid">
-          <n-form-item :label="t('编码')" required>
-            <n-input v-model:value="form.code" :maxlength="64" />
+          <n-form-item :label="t('编码')" required :validation-status="codeTouched && !isMailCode(form.code.trim()) ? 'error' : undefined" :feedback="t('编码须以字母或数字开头，限 64 位，可含点、下划线和连字符')">
+            <n-input v-model:value="form.code" :maxlength="64" @blur="codeTouched = true" />
           </n-form-item>
           <n-form-item :label="t('名称')" required>
             <n-input v-model:value="form.name" :maxlength="100" />
@@ -126,6 +126,7 @@ const form = reactive({
   sendMode: initial?.sendMode ?? 'INDIVIDUAL' as SendMode,
 })
 const subject = ref<InputInst>()
+const codeTouched = ref(false)
 const saving = ref(false)
 const preview = ref<MailPreview>()
 const previewError = ref('')

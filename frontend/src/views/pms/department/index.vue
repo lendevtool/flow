@@ -59,6 +59,8 @@
         <MeCrud
           ref="memberTable"
           v-model:query-items="queryItems"
+          failure-mode="external"
+          :scope="{ department: selected, includeDescendants }"
           :scroll-x="tableScrollWidth"
           :page-size="20"
           :columns="columns"
@@ -97,7 +99,7 @@
             </div>
             <n-alert v-if="memberFailed" class="mb-12" type="error">
               {{ t('加载失败') }}
-              <n-button text @click="refreshMembers(true)">
+              <n-button text @click="memberTable?.retry()">
                 {{ t('重试') }}
               </n-button>
             </n-alert>
@@ -170,7 +172,7 @@
       :leader-id="current.leaderUserId"
       :save="setLeader"
     />
-    <MemberPicker v-model:show="memberPicker" :title="t('添加成员')" :save="addMembers" />
+    <MemberPicker v-model:show="memberPicker" :title="`${t('添加成员')} · ${current?.name ?? ''}`" :save="addMembers" />
     <OrganizationTreeModal v-model:show="organizationOpen" />
   </CommonPage>
 </template>
@@ -180,7 +182,7 @@ import type { DataTableColumns, TreeOption } from 'naive-ui'
 import type { Department, DepartmentForm, Member, MemberAction, MemberChange, VersionedUser } from './api'
 import { useElementSize } from '@vueuse/core'
 import { NTag } from 'naive-ui'
-import { computed, h, onMounted, ref, watch } from 'vue'
+import { computed, h, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import AccountAvatar from '@/components/common/AccountAvatar.vue'
 import PersonLink from '@/components/common/PersonLink.vue'
@@ -505,15 +507,15 @@ async function loadTree() {
   }
 }
 
-function readMembers({ keyword, enable, pageNo, pageSize }: MemberFilters & { pageNo: number, pageSize: number }) {
+function readMembers({ department, includeDescendants, keyword, enable, pageNo, pageSize }: MemberFilters & { department: number | string, includeDescendants: boolean, pageNo: number, pageSize: number }) {
   loadingMembers.value = true
   checked.value = []
   return api.members({
-    departmentId: typeof selected.value === 'number'
-      ? selected.value
+    departmentId: typeof department === 'number'
+      ? department
       : undefined,
-    unassigned: selected.value === unassigned,
-    includeDescendants: includeDescendants.value,
+    unassigned: department === unassigned,
+    includeDescendants,
     keyword: keyword?.trim(),
     enable: enable == null
       ? undefined
@@ -534,10 +536,9 @@ function updateMembers(rows: Member[]) {
 }
 
 function refreshMembers(keepCurrentPage = false) {
-  return memberTable.value?.handleSearch(keepCurrentPage)
+  return memberTable.value?.refresh(keepCurrentPage)
 }
 
-watch([selected, includeDescendants], () => refreshMembers())
 onMounted(() => {
   loadTree()
   refreshMembers()

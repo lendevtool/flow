@@ -1,7 +1,18 @@
-import { isCancel } from 'axios'
+import { CanceledError, isCancel } from 'axios'
 import { language } from '@/i18n'
 import { useAuthStore } from '@/store'
 import { resolveResError } from './helpers'
+
+// 受保护请求的静默业务错误不应吞掉会话失效。初始化守卫自行恢复会话。
+function shouldNotify(config, code) {
+  if (config?.silentCodes?.includes(code))
+    return false
+  if ([401, 11007, 11008].includes(code)) {
+    return config?.needToken !== false && !config?.handlesAuth && !!config?.headers?.Authorization
+      && config.headers.Authorization === `Bearer ${useAuthStore().accessToken}`
+  }
+  return config?.needTip !== false
+}
 
 export function setupInterceptors(axiosInstance) {
   const SUCCESS_CODES = [0, 200]
@@ -19,7 +30,7 @@ export function setupInterceptors(axiosInstance) {
       }
       const code = data?.code ?? status
 
-      const needTip = config?.needTip !== false
+      const needTip = shouldNotify(config, code)
 
       // 根据code处理对应的操作，并返回处理后的message
       const message = resolveResError(code, errorMessage(code, data, headers, statusText), needTip)
@@ -62,7 +73,10 @@ function reqResolve(config) {
     return config
   }
 
-  const { accessToken } = useAuthStore()
+  const { accessToken, sessionExpired } = useAuthStore()
+  // 防止已排队的回调或连续点击在视图卸载前发出新的受保护请求。
+  if (sessionExpired)
+    throw new CanceledError('Session expired')
   if (accessToken) {
     // token: Bearer + xxx
     config.headers.Authorization = `Bearer ${accessToken}`
@@ -82,7 +96,7 @@ async function resReject(error) {
   if (!error || !error.response) {
     const code = error?.code
     /** 根据code处理对应的操作，并返回处理后的message */
-    const message = resolveResError(code, error?.message, error?.config?.needTip !== false)
+    const message = resolveResError(code, error?.message, shouldNotify(error?.config, code))
     return Promise.reject({ code, message, error })
   }
 
@@ -92,7 +106,7 @@ async function resReject(error) {
     : error.response.data
   const code = data?.code ?? status
 
-  const needTip = config?.needTip !== false
+  const needTip = shouldNotify(config, code)
   const message = resolveResError(code, errorMessage(code, data, headers, error.message), needTip)
   return Promise.reject({ code, message, error: error.response?.data || error.response })
 }

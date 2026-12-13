@@ -31,31 +31,34 @@
 
     <n-tabs v-model:value="scope" type="line" class="mb-12">
       <n-tab v-for="(label, key) in scopeLabels" :key="key" :name="key">
-        {{ t(label) }} <NTag size="small" round class="ml-6">
+        {{ t(label) }} <NTag v-if="!pageRequest.error.value && !pageRequest.loading.value" size="small" round class="ml-6">
           {{ pageRequest.data.value.scopeCounts[key] }}
         </NTag>
       </n-tab>
     </n-tabs>
 
-    <n-form class="query-form mb-12" label-placement="left" :show-feedback="false" @submit.prevent="keyword = search.trim()">
+    <n-form class="query-form mb-12" label-placement="left" :show-feedback="false" @submit.prevent="applyFilters">
       <div class="query-grid">
         <n-form-item :label="t('标题')">
-          <n-input v-model:value="search" :maxlength="200" clearable :placeholder="t('搜索待办标题')" @clear="keyword = ''" />
+          <n-input v-model:value="draft.search" :maxlength="200" clearable :placeholder="t('搜索待办标题')" />
         </n-form-item>
         <n-form-item :label="t('来源')">
-          <n-select v-model:value="origin" clearable :options="originOptions" :placeholder="t('全部来源')" />
+          <n-select v-model:value="draft.origin" clearable :options="originOptions" :placeholder="t('全部来源')" />
         </n-form-item>
         <n-form-item :label="t('状态')">
-          <n-select v-model:value="status" clearable :options="statusOptions" :placeholder="t('全部状态')" />
+          <n-select v-model:value="draft.status" clearable :options="statusOptions" :placeholder="t('全部状态')" />
         </n-form-item>
         <n-form-item :label="t('时间段')">
-          <n-select v-model:value="dateField" :options="dateOptions" />
+          <n-select v-model:value="draft.dateField" :options="dateOptions" />
         </n-form-item>
-        <DateRangeFilter v-model="dateRange" class="todo-date-filter" />
+        <DateRangeFilter v-model="draft.dateRange" class="todo-date-filter" />
         <n-space class="query-actions" align="center" justify="end">
-          <n-checkbox v-if="route.query.unscheduled === '1'" v-model:checked="includeCompleted">
+          <n-checkbox v-if="unscheduled && draft.status === 'UNSCHEDULED'" v-model:checked="draft.includeCompleted">
             {{ t('含已完成') }}
           </n-checkbox>
+          <NButton @click="resetFilters">
+            {{ t('重置') }}
+          </NButton>
           <NButton attr-type="submit" :disabled="rangeError">
             {{ t('查询') }}
           </NButton>
@@ -68,23 +71,24 @@
         {{ t('重试') }}
       </NButton>
     </n-alert>
-    <WorkbenchDimensions v-model="dimensionFilters" class="mb-16" :public-dimensions="publicDimensions" :personal-dimensions="personalDimensions" />
+    <WorkbenchDimensions v-model="draft.dimensionFilters" class="mb-16" :public-dimensions="publicDimensions" :personal-dimensions="personalDimensions" />
 
-    <n-space v-if="columnOptions.length" justify="end" class="mb-8">
-      <n-popover trigger="click" placement="bottom-end">
-        <template #trigger>
-          <NButton size="small">
-            {{ t('列设置') }}
-          </NButton>
-        </template>
-        <n-checkbox-group v-model:value="visibleColumns">
-          <n-space vertical>
-            <n-checkbox v-for="column in columnOptions" :key="column.value" :value="column.value">
-              {{ column.label }}
-            </n-checkbox>
-          </n-space>
-        </n-checkbox-group>
-      </n-popover>
+    <n-space class="mb-12">
+      <NTag v-for="chip in chips" :key="chip.key" closable @close="removeFilter(chip.key)">
+        {{ chip.label }}
+      </NTag>
+      <n-text v-if="pending" type="warning">
+        {{ t('筛选条件已修改，请查询') }}
+      </n-text>
+    </n-space>
+    <n-space justify="end" class="mb-8">
+      <NButton v-if="Object.keys(preset).length" text @click="saveEnums(true)">
+        {{ t('清除常用筛选') }}
+      </NButton>
+      <NButton size="small" :disabled="pending || (!applied.origin && !applied.status)" @click="saveEnums()">
+        {{ t('保存来源和状态') }}
+      </NButton>
+      <ColumnSettings :choices="choices" :settings="settings" />
     </n-space>
     <n-alert v-if="pageRequest.error.value" type="error" class="mb-12">
       {{ pageRequest.error.value }}
@@ -92,20 +96,26 @@
         {{ t('重试') }}
       </NButton>
     </n-alert>
-    <n-data-table
-      :columns="columns"
-      :data="tableRows"
-      :loading="pageRequest.loading.value"
-      :row-key="row => row.id"
-      :scroll-x="scrollWidth"
-      size="small"
-      striped
-    >
-      <template #empty>
-        <n-empty :description="t('没有匹配的待办')" />
-      </template>
-    </n-data-table>
-    <n-space justify="end" class="mt-12">
+    <div ref="tableRoot">
+      <n-data-table
+        v-if="!pageRequest.error.value"
+        ref="grid"
+        :row-props="memory.rowProps"
+        :columns="columns"
+        :data="tableRows"
+        :loading="pageRequest.loading.value"
+        :row-key="row => row.id"
+        :scroll-x="scrollWidth"
+        size="small"
+        striped
+        @scroll="memory.scroll"
+      >
+        <template #empty>
+          <n-empty v-if="!pageRequest.loading.value" :description="t('没有匹配的待办')" />
+        </template>
+      </n-data-table>
+    </div>
+    <n-space v-if="!pageRequest.error.value && !pageRequest.loading.value" justify="end" class="mt-12">
       <n-pagination v-model:page="page" v-model:page-size="size" :item-count="pageRequest.data.value.total" :page-sizes="[20, 50, 100]" show-size-picker />
     </n-space>
 
@@ -126,25 +136,29 @@
           {{ t('重试') }}
         </NButton>
       </n-alert>
-      <n-data-table :columns="statColumns" :data="stats.data.value" :loading="stats.loading.value" />
+      <n-data-table v-if="!stats.error.value" :columns="statColumns" :data="stats.data.value" :loading="stats.loading.value" />
     </n-modal>
   </CommonPage>
 </template>
 
 <script setup lang="ts">
-import type { DataTableColumns } from 'naive-ui'
+import type { DataTableColumns, DataTableInst } from 'naive-ui'
 import type { VNodeChild } from 'vue'
-import type { Origin, Scope, Statistics, Todo, TodoQuery } from '../api'
+import type { Scope, Statistics, Todo } from '../api'
 import type { DimensionFilter } from '../model'
-import type { DateRange } from '@/utils/businessDate'
+import type { TodoFilters } from './filters'
 import { NButton, NEllipsis, NTag } from 'naive-ui'
 import { computed, h, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DateRangeFilter from '@/components/common/DateRangeFilter.vue'
+import { columnToken, useColumns } from '@/components/me/crud/columns'
+import ColumnSettings from '@/components/me/crud/ColumnSettings.vue'
+import { useListMemory } from '@/composables/listMemory'
 import { t } from '@/i18n'
+import { identityKey, readPreference, savePreference } from '@/layouts/navigation/preferences'
 import { isDateRangeReversed } from '@/utils/businessDate'
 import api from '../api'
-import { dimensionQuery, formatBusinessToday, originLabels, priorityLabels, scopeLabels, statusLabels } from '../model'
+import { formatBusinessToday, originLabels, priorityLabels, scopeLabels, statusLabels } from '../model'
 import PersonalDimensionSettings from '../PersonalDimensionSettings.vue'
 import PublicDimensionSettings from '../PublicDimensionSettings.vue'
 import SeriesManager from '../SeriesManager.vue'
@@ -153,6 +167,7 @@ import TodoForm from '../TodoForm.vue'
 import TodoManage from '../TodoManage.vue'
 import { useDimensionMetadata, useWorkbenchPermission, useWorkbenchRequest } from '../useWorkbench'
 import WorkbenchDimensions from '../WorkbenchDimensions.vue'
+import { entryFilters, savedEnums, snapshot, toQuery } from './filters'
 
 defineOptions({ name: 'WorkbenchTodo' })
 
@@ -162,18 +177,34 @@ const can = useWorkbenchPermission()
 const { publicRequest, personalRequest, reload } = useDimensionMetadata()
 const publicDimensions = publicRequest.data
 const personalDimensions = personalRequest.data
-const scope = ref<Scope>('mine')
-const search = ref('')
-const keyword = ref('')
-const origin = ref<Origin | null>(null)
-const status = ref<TodoQuery['status'] | null>(null)
-const dateField = ref<'due' | 'plan'>('due')
-const dateRange = ref<DateRange>(null)
-const includeCompleted = ref(false)
-const dimensionFilters = ref<DimensionFilter>({})
-const page = ref(1)
-const size = ref(20)
-const visibleColumns = ref<string[]>([])
+const grid = ref<DataTableInst>()
+const tableRoot = ref<HTMLElement>()
+const ownerKey = identityKey()
+const filterKey = ownerKey && `${ownerKey}:WorkbenchTodo:filters`
+const entry = ref(entryFilters(route.query))
+const memory = useListMemory<{ scope: Scope, filters: TodoFilters, page: number, size: number }>('WorkbenchTodo', Object.keys(route.query).length > 0)
+const savedQuery = memory.previous
+let restorePosition = !!savedQuery
+const scope = ref<Scope>(savedQuery?.scope ?? entry.value.scope)
+const preset = ref(savedEnums(readPreference(filterKey)))
+const unscheduled = computed(() => entry.value.unscheduled)
+const draft = ref(snapshot(savedQuery?.filters ?? {
+  ...entry.value.filters,
+  ...(Object.keys(route.query).length
+    ? {}
+    : preset.value),
+}))
+const applied = ref(snapshot(draft.value))
+function saveEnums(clear = false) {
+  preset.value = clear
+    ? {}
+    : savedEnums(applied.value)
+  savePreference(filterKey, clear ? undefined : preset.value)
+  window.$message.success(t(clear ? '已清除常用筛选' : '已保存待办来源和状态'))
+}
+const pending = computed(() => JSON.stringify(snapshot(draft.value)) !== JSON.stringify(applied.value))
+const page = ref(savedQuery?.page ?? 1)
+
 const selected = ref<number | null>(null)
 const drawer = ref<InstanceType<typeof TodoDrawer> | null>(null)
 const editor = ref<{ todo?: Todo } | null>(null)
@@ -213,18 +244,20 @@ const dateOptions = computed(() => [
     value: 'plan',
   },
 ])
-const rangeError = computed(() => isDateRangeReversed(dateRange.value))
+const rangeError = computed(() => isDateRangeReversed(draft.value.dateRange))
 
 const dimensionColumns = computed(() => [
   ...publicDimensions.value.map(field => ({
     label: `${t('公共维度')} · ${field.name}`,
     value: `public:${field.slot}`,
+    token: columnToken(`public:${field.slot}`, field.name),
     shown: field.enabled || field.options.length > 0,
     render: (todo: Todo) => field.options.find(option => option.id === todo.dimensions[field.slot])?.name ?? '—',
   })),
   ...personalDimensions.value.map(field => ({
     label: `${t('我的个人维度')} · ${field.name}`,
     value: `personal:${field.slot}`,
+    token: columnToken(`personal:${field.slot}`, field.name, field.version),
     shown: field.enabled || field.options.length > 0,
     render: (todo: Todo) => {
       const value = todo.personalDimensions[field.slot]
@@ -272,8 +305,42 @@ const tableRows = computed<TableRow[]>(() => {
   }
   return rows
 })
-const visibleDimensionColumns = computed(() => dimensionColumns.value.filter(field => visibleColumns.value.includes(field.value)))
-const columns = computed<DataTableColumns<TableRow>>(() => {
+const choices = computed(() => [
+  {
+    key: 'title',
+    title: t('待办事项'),
+    locked: true,
+  },
+  {
+    key: 'origin',
+    title: t('来源'),
+  },
+  {
+    key: 'owner',
+    title: t('创建人'),
+  },
+  {
+    key: 'plan',
+    title: t('计划日期'),
+  },
+  {
+    key: 'due',
+    title: t('截止日期'),
+  },
+  ...dimensionColumns.value.map(field => ({ key: field.token, title: field.label, optional: true })),
+  {
+    key: 'priority',
+    title: t('优先级'),
+  },
+  {
+    key: 'status',
+    title: t('状态'),
+    locked: true,
+  },
+])
+const settings = useColumns('WorkbenchTodo', () => choices.value, [20, 50, 100])
+const size = ref(savedQuery?.size ?? settings.pageSize.value ?? 20)
+const allColumns = computed<DataTableColumns<TableRow>>(() => {
   const column = (title: string, key: string, width: number, render: (row: Todo) => VNodeChild): DataTableColumns<TableRow>[number] => ({
     title: t(title),
     key,
@@ -281,7 +348,7 @@ const columns = computed<DataTableColumns<TableRow>>(() => {
     ellipsis: { tooltip: true },
     colSpan: row => 'group' in row
       ? key === 'title'
-        ? 7 + visibleDimensionColumns.value.length
+        ? choices.value.length - settings.hidden.value.size
         : 0
       : 1,
     render: row => 'group' in row
@@ -304,7 +371,7 @@ const columns = computed<DataTableColumns<TableRow>>(() => {
       ? `${row.startDate} ~ ${row.endDate}`
       : '—'),
     column('截止日期', 'due', 114, row => row.dueDate ?? '—'),
-    ...visibleDimensionColumns.value.map(field => column(field.label, field.value, 166, field.render)),
+    ...dimensionColumns.value.map(field => column(field.label, field.token, 166, field.render)),
     column('优先级', 'priority', 90, row => h(NTag, {
       size: 'small',
       type: row.priority === 'HIGH'
@@ -319,21 +386,97 @@ const columns = computed<DataTableColumns<TableRow>>(() => {
     }, () => t(statusLabels[row.status]))),
   ]
 })
-const scrollWidth = computed(() => 961 + 166 * visibleDimensionColumns.value.length)
+const columns = computed(() => allColumns.value.filter(column => !('key' in column) || !settings.hidden.value.has(String(column.key))))
+const scrollWidth = computed(() => columns.value.reduce((width, item) => width + Number(item.width), 0))
+watch(size, settings.resize)
 
-const filters = computed<TodoQuery>(() => ({
-  scope: scope.value,
-  keyword: keyword.value,
-  origin: origin.value ?? undefined,
-  status: status.value ?? undefined,
-  dateField: dateField.value,
-  fromDate: dateRange.value?.[0] ?? undefined,
-  toDate: dateRange.value?.[1] ?? undefined,
-  includeCompleted: route.query.unscheduled === '1' && status.value === 'UNSCHEDULED'
-    ? includeCompleted.value
-    : undefined,
-  ...dimensionFilters.value,
-}))
+const filters = computed(() => toQuery(applied.value, scope.value, unscheduled.value))
+type FilterKey = keyof TodoFilters | keyof DimensionFilter
+const chips = computed(() => {
+  const current = applied.value
+  const result: { key: FilterKey, label: string }[] = []
+  if (current.search)
+    result.push({ key: 'search', label: current.search })
+  if (current.origin) {
+    result.push({
+      key: 'origin',
+      label: t(originLabels[current.origin]),
+    })
+  }
+  if (current.status)
+    result.push({ key: 'status', label: statusOptions.value.find(item => item.value === current.status)!.label })
+  if (current.dateRange?.some(Boolean) || current.dateField === 'plan') {
+    const [start, end] = current.dateRange ?? []
+    result.push({
+      key: 'dateRange',
+      label: [
+        t(current.dateField === 'due'
+          ? '截止日期'
+          : '计划日期'),
+        start || '…',
+        '–',
+        end || '…',
+      ].join(' '),
+    })
+  }
+  if (filters.value.includeCompleted) {
+    result.push({
+      key: 'includeCompleted',
+      label: t('含已完成'),
+    })
+  }
+  for (const [key, values] of Object.entries(current.dimensionFilters)) {
+    const slot = Number(key.at(-1))
+    const field = key.startsWith('public')
+      ? publicDimensions.value.find(item => item.slot === slot)
+      : personalDimensions.value.find(item => item.slot === slot)
+    const labels = (values ?? []).map(value => field?.options.find(option => ('id' in option
+      ? String(option.id)
+      : option.key) === value)?.name || value)
+    result.push({
+      key: key as keyof DimensionFilter,
+      label: [
+        field?.name || key,
+        labels.join('、'),
+      ].join(' · '),
+    })
+  }
+  return result
+})
+function removeFilter(key: FilterKey) {
+  for (const state of [draft.value, applied.value]) {
+    if (key === 'dateRange') {
+      state.dateRange = null
+      state.dateField = 'due'
+    }
+    else if (key === 'search') {
+      state.search = ''
+    }
+    else if (key === 'origin') {
+      state.origin = null
+    }
+    else if (key === 'status') {
+      state.status = null
+      state.includeCompleted = false
+    }
+    else if (key === 'includeCompleted') {
+      state.includeCompleted = false
+    }
+    else if (key !== 'dateField' && key !== 'dimensionFilters') {
+      delete state.dimensionFilters[key]
+    }
+  }
+  applied.value = snapshot(applied.value)
+}
+function applyFilters() {
+  if (!rangeError.value)
+    applied.value = snapshot(draft.value)
+}
+function resetFilters() {
+  scope.value = entry.value.scope
+  draft.value = snapshot(entry.value.filters)
+  applyFilters()
+}
 
 function groupLabel(todo: Todo, today: string) {
   if (todo.status === 'DONE' || todo.status === 'CANCELLED')
@@ -371,21 +514,23 @@ function closeDetail() {
   }
 }
 
-watch(() => route.query, (query) => {
+watch(() => draft.value.status, (status) => {
+  if (status !== 'UNSCHEDULED')
+    draft.value.includeCompleted = false
+})
+watch(() => route.fullPath, (_, previous) => {
   if (route.name !== 'WorkbenchTodo')
     return
-  scope.value = query.scope === 'created'
-    ? 'created'
-    : 'mine'
-  origin.value = typeof query.origin === 'string' && Object.hasOwn(originLabels, query.origin)
-    ? query.origin as Origin
-    : null
-  status.value = query.unscheduled === '1'
-    ? 'UNSCHEDULED'
-    : null
-  includeCompleted.value = query.includeCompleted === 'true'
-  dimensionFilters.value = dimensionQuery(query)
-}, { immediate: true })
+  const before = router.resolve(previous)
+  const next = entryFilters(route.query)
+  const closing = before.name === 'WorkbenchTodo' && before.query.todo !== undefined && route.query.todo === undefined
+  if (closing && JSON.stringify(entry.value) === JSON.stringify(next))
+    return
+  if (before.name === route.name || Object.keys(route.query).length) {
+    entry.value = next
+    resetFilters()
+  }
+})
 
 watch([filters, size], () => {
   page.value = 1
@@ -397,17 +542,28 @@ watch([showStatistics, groupBy, filters], () => {
 })
 
 async function loadPage() {
-  if (rangeError.value) {
-    pageRequest.reset()
+  pageRequest.reset()
+  const result = await pageRequest.run(() => api.list({ ...filters.value, page: page.value, size: size.value }))
+  if (!result)
+    return
+  if (page.value > 1 && !result.records.length) {
+    page.value = Math.max(1, Math.ceil(result.total / size.value))
     return
   }
-  const result = await pageRequest.run(() => api.list({ ...filters.value, page: page.value, size: size.value }))
-  if (result && page.value > 1 && !result.records.length)
-    page.value = Math.max(1, Math.ceil(result.total / size.value))
+  memory.save({
+    filters: snapshot(applied.value),
+    scope: scope.value,
+    page: page.value,
+    size: size.value,
+  })
+  if (tableRoot.value && grid.value)
+    await memory.attach(tableRoot.value, grid.value, restorePosition)
+  restorePosition = false
 }
 
 function loadStats() {
-  if (groupBy.value && !rangeError.value)
+  stats.reset()
+  if (groupBy.value)
     return stats.run(() => api.statistics(filters.value, groupBy.value))
 }
 

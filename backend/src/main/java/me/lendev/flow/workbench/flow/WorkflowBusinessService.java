@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 
 import lombok.RequiredArgsConstructor;
@@ -190,6 +191,28 @@ public class WorkflowBusinessService {
     @Transactional(readOnly = true)
     public List<FieldSchema> publishedBusinessSchemas(long id, String code) {
         return templates.publishedSchemas(id, code);
+    }
+
+    /**
+     * 业务单与其绑定的实例。生命周期页展示首发全程时才需要历史节点。
+     */
+    public record ProgressRequest(Source source, long instanceId, boolean includePastStages) {
+    }
+
+    /**
+     * 进度只含节点、最新事件类型和本人未处理的节点编码，提交权限仍由详情与写入口校验。
+     */
+    public record Progress(RunStatus status, List<Stage> nodes, String latestEvent, Set<String> assignedNodes) {
+    }
+
+    /**
+     * 批量读取业务进度，按实例主键返回。任何引用无权读取或来源不符时拒绝整批。
+     * 角色名称取节点轮次记录，适用于业务模块发布的单角色步骤。
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, Progress> progressForBusiness(List<ProgressRequest> requests, int actor) {
+        return instances.progress(requests.stream().map(request -> new ProgressRequest(normalize(request.source()),
+                request.instanceId(), request.includePastStages())).toList(), actor);
     }
 
     /**

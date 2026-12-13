@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 import lombok.RequiredArgsConstructor;
@@ -13,6 +14,7 @@ import me.lendev.flow.pms.inapp.mapper.InAppMessageMapper;
 import me.lendev.flow.pms.inapp.mapper.InAppMessageMapper.NewMessage;
 import me.lendev.flow.pms.inapp.mapper.InAppMessageMapper.Row;
 import me.lendev.flow.workbench.flow.WorkflowNoticeAccess;
+import me.lendev.flow.workbench.flow.WorkflowNoticeAccess.Target;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -63,7 +65,10 @@ public class InAppMessageService {
         var rows = messages.page(userId, unread, beforeId, pageSize + 1);
         var visible = rows.subList(0, Math.min(pageSize, rows.size()));
         Long next = rows.size() > pageSize ? visible.getLast().id() : null;
-        return new MessagePage(visible.stream().map(row -> item(userId, row)).toList(), next);
+        var targets = visible.stream().filter(row -> row.targetId() != null).map(InAppMessageService::target).toList();
+        var access = targets.isEmpty() ? null : workflowAccess.getIfAvailable();
+        Map<Target, String> urls = access == null ? Map.of() : access.targetUrls(userId, targets);
+        return new MessagePage(visible.stream().map(row -> item(row, urls.get(target(row)))).toList(), next);
     }
 
     /**
@@ -85,14 +90,11 @@ public class InAppMessageService {
         return messages.owned(id, userId) != null;
     }
 
-    private Item item(int userId, Row row) {
-        String target = null;
-        if (row.targetId() != null) {
-            var access = workflowAccess.getIfAvailable();
-            if (access != null) {
-                target = access.targetUrl(userId, row.targetType(), row.targetId());
-            }
-        }
+    private static Target target(Row row) {
+        return new Target(row.targetType(), row.targetId());
+    }
+
+    private static Item item(Row row, String target) {
         return new Item(row.id(), row.messageType(), row.title(), row.summary(), row.createdAt().atOffset(ZoneOffset.UTC),
                 row.readAt() == null ? null : row.readAt().atOffset(ZoneOffset.UTC), target);
     }

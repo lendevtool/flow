@@ -1,15 +1,15 @@
 <template>
   <n-tooltip trigger="hover">
     <template #trigger>
-      <i
-        class="i-fe:beginner mr-16 cursor-pointer text-20"
-        @click="show = true"
-      />
+      <button type="button" class="mr-16 flex cursor-pointer bg-transparent text-20" :aria-label="t('操作指引')" @click="start">
+        <i class="i-fe:beginner" aria-hidden="true" />
+      </button>
     </template>
     {{ t('操作指引') }}
   </n-tooltip>
 
   <Vue3IntroStep
+    v-if="config.tips.length"
     ref="myIntroStep"
     v-model:show="show"
     :config="config"
@@ -47,6 +47,7 @@ import { useAppStore } from '@/store'
 const appStore = useAppStore()
 const myIntroStep = shallowRef(null)
 const show = shallowRef(false)
+const targets = shallowRef(new Set())
 const config = computed(() => ({
   backgroundOpacity: 0.8,
   titleStyle: {
@@ -58,6 +59,12 @@ const config = computed(() => ({
     fontSize: '14px',
   },
   tips: [
+    {
+      el: '#menu-search',
+      tipPosition: 'bottom',
+      title: t('搜索菜单'),
+      content: t('输入菜单名称或编码'),
+    },
     {
       el: '#toggleTheme',
       tipPosition: 'bottom',
@@ -100,9 +107,15 @@ const config = computed(() => ({
       title: t('调整系统布局'),
       content: t('将系统布局调整为你喜欢的样子'),
     },
-  ].filter(tip => tip.el !== '#layout-setting' || appStore.layoutSettingVisible),
+  ].filter(tip => (tip.el !== '#layout-setting' || appStore.layoutSettingVisible) && targets.value.has(tip.el)),
 }))
 
+async function start() {
+  targets.value = new Set(Array.from(document.querySelectorAll('[id]')).filter(el => el.getClientRects().length).map(el => `#${el.id}`))
+  await nextTick()
+  if (config.value.tips.length)
+    show.value = true
+}
 function skip() {
   show.value = false
 }

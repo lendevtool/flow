@@ -1,6 +1,6 @@
 <template>
   <n-card size="small" :title="t('审批记录')">
-    <n-empty v-if="!records.length" :description="t('暂无审批记录')" />
+    <n-empty v-if="!total" :description="t('暂无审批记录')" />
     <template v-else>
       <div class="history-grid">
         <div class="arrow" aria-hidden="true">
@@ -12,10 +12,10 @@
           </div>
           <div v-for="record in column" :key="record.id" class="history-entry">
             <div class="history-heading">
-              <strong>{{ names[record.nodeKey ?? ''] || t('流程') }}</strong>
+              <strong>{{ record.stepTitle || names[record.nodeKey ?? ''] || t('流程') }}</strong>
               <div class="history-result">
                 <n-text depth="3" class="history-actor">
-                  {{ record.actorName || '—' }}{{ record.identity ? ` · ${t(identities[record.identity])}` : '' }} · {{ record.createdAt.replace('T', ' ').slice(0, 16) }}
+                  {{ record.actorName || '—' }}{{ record.roleName ? ` · ${record.roleName}` : '' }}{{ record.identity ? ` · ${t(identities[record.identity])}` : '' }} · {{ record.createdAt.replace('T', ' ').slice(0, 16) }}
                 </n-text>
                 <n-tag size="small" :type="record.type === 'COMPLETED' ? 'success' : 'default'">
                   {{ t(eventLabels[record.type] || record.type) }}
@@ -29,6 +29,21 @@
               {{ record.reason }}
             </p>
             <div v-if="record.opinion" class="history-opinion" v-html="renderOpinion(record.opinion)" />
+            <div v-for="(files, code) in record.attachments" :key="code" class="history-files">
+              <n-text depth="3">
+                {{ t('当时的附件') }} · {{ fieldNames[code] || code }}
+              </n-text>
+              <div v-for="file in files" :key="file.versionId" class="history-file">
+                <span>{{ record.attachmentNames[file.versionId] || t('附件') }}</span>
+                <n-text depth="3">
+                  {{ t('版本 ID {0}', file.versionId) }}
+                </n-text>
+                <WorkflowFileDownload
+                  :instance-id="instanceId" :file="file"
+                  :name="record.attachmentNames[file.versionId] || file.versionId"
+                />
+              </div>
+            </div>
           </div>
         </div>
         <div v-if="columns.length > 1" class="arrow end-arrow" aria-hidden="true">
@@ -44,13 +59,27 @@
 
 <script setup lang="ts">
 import type { History } from './api'
+import type { WorkflowDefinition } from '@/views/pms/workflow/api'
 import { computed } from 'vue'
 import { t } from '@/i18n'
+import { displayName } from '@/i18n/names'
 import { historyPageSize } from './api'
 import { renderOpinion } from './markdown'
+import WorkflowFileDownload from './WorkflowFileDownload.vue'
 
-const props = defineProps<{ records: History[], names: Record<string, string>, total: number, page: number }>()
+const props = defineProps<{
+  instanceId: number
+  fields: WorkflowDefinition['fields']
+  records: History[]
+  names: Record<string, string>
+  total: number
+  page: number
+}>()
 defineEmits<{ page: [number] }>()
+const fieldNames = computed(() => Object.fromEntries(props.fields.map(({ code, config }) => [
+  code,
+  displayName(config?.name, config?.nameEn),
+])))
 const columnSize = historyPageSize / 2
 const columns = computed(() => props.records.length > columnSize
   ? [
@@ -132,6 +161,18 @@ const eventLabels: Record<string, string> = {
   left: -20px;
   top: 45%;
   font-size: 19px;
+}
+.history-files {
+  margin-top: 6px;
+  border-top: 1px solid var(--n-border-color);
+  padding-top: 6px;
+}
+.history-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
 }
 .history-opinion :deep(ul),
 .history-opinion :deep(ol) {

@@ -6,5 +6,5 @@ spring:
     password: ""
   sql:
     init:
-      schema-locations: classpath:db/h2.sql,classpath:db/audit-h2.sql,classpath:db/audit-menu-h2.sql
+      schema-locations: classpath:db/h2.sql
       mode: always

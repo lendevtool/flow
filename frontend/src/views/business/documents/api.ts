@@ -1,8 +1,8 @@
-import type { AxiosResponse } from 'axios'
+import type { AxiosProgressEvent, AxiosResponse } from 'axios'
 import { isCancel } from 'axios'
 import { t } from '@/i18n'
 import { request } from '@/utils/http'
-import { resolveResError } from '@/utils/http/helpers'
+import { inlineDenied, permissionDenied } from '@/utils/http/permission'
 
 interface Response<T> {
   data: T
@@ -70,15 +70,25 @@ const prefix = '/documents'
 const transferOptions = { timeout: 0 }
 const inlineErrors = { needTip: false, headers: {} }
 
-async function upload<T>(url: string, form: FormData): Promise<Response<T>> {
+export function uploadPercentage({ loaded, total }: Pick<AxiosProgressEvent, 'loaded' | 'total'>): number | null {
+  if (!total || !Number.isFinite(total) || total <= 0 || !Number.isFinite(loaded) || loaded < 0)
+    return null
+  return Math.min(100, Math.floor(loaded / total * 100))
+}
+type UploadProgress = (percent: number | null) => void
+
+async function upload<T>(url: string, form: FormData, progress?: UploadProgress): Promise<Response<T>> {
   try {
     return await request.post(url, form, {
       ...transferOptions,
       ...inlineErrors,
+      onUploadProgress: progress
+        ? (event: AxiosProgressEvent) => progress(uploadPercentage(event))
+        : undefined,
     })
   }
   catch (failure) {
-    if (isCancel(failure))
+    if (isCancel(failure) || permissionDenied(failure))
       throw failure
     const code = failure && typeof failure === 'object' && 'code' in failure
       ? failure.code
@@ -91,9 +101,7 @@ async function upload<T>(url: string, form: FormData): Promise<Response<T>> {
       ? body.message
       : undefined
 
-    if (code === 401 || code === 11007 || code === 11008)
-      resolveResError(code, message ?? t('登录已过期，请重新登录'), true)
-    else
+    if (code !== 401 && code !== 11007 && code !== 11008)
       window.$message?.warning(uploadErrorMessage(code, message))
     throw failure
   }
@@ -102,15 +110,11 @@ async function upload<T>(url: string, form: FormData): Promise<Response<T>> {
 function uploadErrorMessage(code: unknown, message: string | undefined) {
   switch (code) {
     case 'ERR_NETWORK':
-      return t('上传未完成，请检查网络后重试')
     case 'ECONNABORTED':
     case 'ETIMEDOUT':
-      return t('上传超时，请稍后重试')
+      return t('上传结果未知，请先核对文档列表和版本记录，避免重复上传。')
     case 413:
       return message || t('文件太大，请选择较小的文件后重新上传')
-    case 403:
-    case 11003:
-      return t('你没有上传文档的权限')
     case 400:
       return message || t('请检查所选文件和文档信息后重新上传')
     case 404:
@@ -143,20 +147,20 @@ export default {
     request.get(prefix, { ...inlineErrors, params, signal }),
   detail: (id: number, signal: AbortSignal): Promise<Response<DocumentRecord>> =>
     request.get(`${prefix}/${id}`, { ...inlineErrors, signal }),
-  create: (metadata: DocumentMetadata, file: File): Promise<Response<DocumentRecord>> => {
+  create: (metadata: DocumentMetadata, file: File, progress?: UploadProgress): Promise<Response<DocumentRecord>> => {
     const form = new FormData()
     form.append('metadata', new Blob([
       JSON.stringify(metadata),
     ], { type: 'application/json' }))
     form.append('file', file)
-    return upload(prefix, form)
+    return upload(prefix, form, progress)
   },
   update: (id: number, metadata: DocumentMetadata): Promise<Response<DocumentRecord>> =>
-    request.put(`${prefix}/${id}`, metadata),
-  addVersion: (id: number, file: File): Promise<Response<DocumentVersion>> => {
+    request.put(`${prefix}/${id}`, metadata, inlineDenied),
+  addVersion: (id: number, file: File, progress?: UploadProgress): Promise<Response<DocumentVersion>> => {
     const form = new FormData()
     form.append('file', file)
-    return upload(`${prefix}/${id}/versions`, form)
+    return upload(`${prefix}/${id}/versions`, form, progress)
   },
   async download(id: number, versionId?: number): Promise<{ file: Blob, name?: string }> {
     const config = {

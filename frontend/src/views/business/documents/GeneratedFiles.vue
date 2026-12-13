@@ -2,15 +2,18 @@
   <div class="generated-files flex flex-col">
     <n-alert v-if="failed" type="error" class="mb-12 shrink-0">
       {{ t('加载失败') }}
-      <n-button text @click="table?.handleSearch(true)">
+      <n-button text @click="table?.retry()">
         {{ t('重试') }}
       </n-button>
     </n-alert>
     <MeCrud
       ref="table"
       v-model:query-items="filters"
+      failure-mode="external"
       :columns="columns"
       :get-data="load"
+      signal-aware
+      :scope="{ types: access.types }"
       :page-size="20"
       :scroll-x="hasActions ? 1050 : 930"
       class="min-h-0 flex-1"
@@ -45,7 +48,7 @@ import type { DataTableColumns } from 'naive-ui'
 import type { DocumentGenerationFile, DocumentGenerationFileType } from '../document-generation/api'
 import type { DocumentFileAccess } from './model'
 import { NTag } from 'naive-ui'
-import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import TableActions from '@/components/common/TableActions.vue'
 import MeCrud from '@/components/me/crud/index.vue'
 import MeQueryItem from '@/components/me/crud/QueryItem.vue'
@@ -67,7 +70,6 @@ const table = ref<InstanceType<typeof MeCrud>>()
 const filters = ref<Filters>({ type: null, keyword: null })
 const failed = ref(false)
 const downloading = ref<string | null>(null)
-let listRequest: AbortController | undefined
 let downloadRequest: AbortController | undefined
 
 const typeOptions = computed(() => props.access.types.map(type => ({
@@ -167,8 +169,7 @@ async function changeType(type: DocumentGenerationFileType) {
   void table.value?.handleSearch()
 }
 
-async function load({ type, keyword, pageNo, pageSize }: Filters & { pageNo: number, pageSize: number }) {
-  listRequest?.abort()
+async function load({ type, keyword, pageNo, pageSize }: Filters & { pageNo: number, pageSize: number }, signal: AbortSignal) {
   const source = availableType(type)
   if (!source) {
     return {
@@ -176,15 +177,13 @@ async function load({ type, keyword, pageNo, pageSize }: Filters & { pageNo: num
     }
   }
 
-  const controller = new AbortController()
-  listRequest = controller
   try {
     const { data } = await api.files({
       type: source,
       keyword: keyword?.trim() || undefined,
       pageNo,
       pageSize,
-    }, controller.signal)
+    }, signal)
     return {
       data: {
         pageData: data.records.map(row => ({
@@ -196,7 +195,7 @@ async function load({ type, keyword, pageNo, pageSize }: Filters & { pageNo: num
     }
   }
   catch {
-    if (controller.signal.aborted) {
+    if (signal.aborted) {
       return {
         data: { pageData: [], total: 0 },
       }
@@ -226,10 +225,8 @@ async function download(row: DocumentGenerationFile) {
   }
 }
 
-watch(() => props.access.types.join(','), () => table.value?.handleSearch())
 onMounted(() => table.value?.handleSearch())
 onBeforeUnmount(() => {
-  listRequest?.abort()
   downloadRequest?.abort()
 })
 </script>

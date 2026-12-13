@@ -88,9 +88,9 @@ class DocumentDimensionParamTest {
         var slot = item("DIMENSION_1", "Region");
         slot.setValue1("SELECT");
         assertEquals("error.document.dimension.dictionary",
-                assertThrows(BadRequestException.class, () -> params.updateItem(groupId, slotId, slot)).getMessage());
+                assertThrows(BadRequestException.class, () -> params.updateItem(groupId, slotId, slot, null)).getMessage());
         slot.setValue2("DOC_REGIONS_TEST");
-        params.updateItem(groupId, slotId, slot);
+        params.updateItem(groupId, slotId, slot, null);
         String normalizedId = Long.toString(optionId);
         var values = dimensions.validate(null, null, Map.of(1, " 0" + normalizedId + " "), null, null, Map.of());
         assertEquals(Map.of(1, normalizedId), values);
@@ -101,16 +101,16 @@ class DocumentDimensionParamTest {
 
         slot.setValue1("TEXT");
         assertEquals("error.document.dimension.binding-in-use",
-                assertThrows(BadRequestException.class, () -> params.updateItem(groupId, slotId, slot)).getMessage());
+                assertThrows(BadRequestException.class, () -> params.updateItem(groupId, slotId, slot, null)).getMessage());
         slot.setValue1("SELECT");
         slot.setValue2("DOC_PRODUCT");
         assertEquals("error.document.dimension.binding-in-use",
-                assertThrows(BadRequestException.class, () -> params.updateItem(groupId, slotId, slot)).getMessage());
+                assertThrows(BadRequestException.class, () -> params.updateItem(groupId, slotId, slot, null)).getMessage());
         assertEquals("error.document.dimension.dictionary-in-use",
                 assertThrows(BadRequestException.class, () -> params.deleteGroup(dictionaryId)).getMessage());
 
         option.setEnable(false);
-        params.updateItem(dictionaryId, optionId, option);
+        params.updateItem(dictionaryId, optionId, option, null);
         assertFalse(dimensions.options().dimensions().getFirst().options().getFirst().enabled());
         assertEquals(values, dimensions.validate(null, null, values, null, null, values));
         Map<Integer, String> previous = Map.of();

@@ -49,7 +49,7 @@ class ProductController {
      *
      * @param request 创建请求（请求体），含幂等请求键和商品基础资料
      * @return 新建的商品摘要；相同请求键重复提交时返回首次创建的商品
-     * @throws TodoConflictException 没有已发布的配置，或请求键相同但内容不同，返回 409
+     * @throws TodoConflictException                               没有已发布的配置，或请求键相同但内容不同，返回 409
      * @throws me.lendev.flow.common.exception.BadRequestException 商品基础资料不合法，返回 400
      */
     @PostMapping
@@ -80,8 +80,8 @@ class ProductController {
      * @param operationId 运维申请 ID（查询参数）；首发流程省略
      * @param request     提交请求（请求体），含幂等请求键、流程版本、待办 ID、办理意见和字段值
      * @return 提交后的最新工作页视图
-     * @throws TodoNotFoundException 待办不属于该商品的首发或运维流程，返回 404
-     * @throws TodoConflictException 流程已办结、版本不符或商品状态已变化，返回 409
+     * @throws TodoNotFoundException                               待办不属于该商品的首发或运维流程，返回 404
+     * @throws TodoConflictException                               流程已办结、版本不符或商品状态已变化，返回 409
      * @throws me.lendev.flow.common.exception.BadRequestException 字段或结构化资料不合法，返回 400
      */
     @PostMapping("/{id}/lifecycle/actions/submit")
@@ -139,9 +139,9 @@ class ProductController {
      * @param id      商品 ID（路径参数）
      * @param request 发起请求（请求体），含幂等请求键、运维节点编码、SKU、申请原因和表单字段
      * @return 新发起的运维申请视图；相同请求键重复提交时返回首次申请
-     * @throws TodoNotFoundException 商品或流程模板不存在，返回 404
-     * @throws TodoConflictException 请求键内容不一致、商品不可运维、发起人无办理角色、
-     *                               存在互斥在途申请或模板版本不匹配，返回 409
+     * @throws TodoNotFoundException                               商品或流程模板不存在，返回 404
+     * @throws TodoConflictException                               请求键内容不一致、商品不可运维、发起人无办理角色、
+     *                                                             存在互斥在途申请或模板版本不匹配，返回 409
      * @throws me.lendev.flow.common.exception.BadRequestException 运维节点未启用、SKU 无效或表单字段不合法，返回 400
      */
     @PostMapping("/{id}/operations")

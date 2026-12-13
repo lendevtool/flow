@@ -70,32 +70,38 @@ public interface OpenApiAdminMapper {
     List<EndpointRow> publishedEndpointsV1();
 
     @Insert("""
-            INSERT INTO sys_open_api_endpoint
-                (endpoint_code, module_code, display_name, http_method, path_template, api_version, data_scope_type,
-                 created_at, updated_at, created_by, updated_by)
-            VALUES (#{endpointCode}, #{moduleCode}, #{displayName}, 'GET', #{path}, 'v1', #{dataScopeType},
-                    #{now}, #{now}, #{actor}, #{actor})
-            """)
+        INSERT INTO sys_open_api_endpoint(endpoint_code, module_code, display_name, http_method,
+            path_template, api_version, data_scope_type, created_at, updated_at, created_by, updated_by)
+        VALUES (#{endpointCode}, #{moduleCode}, #{displayName}, 'GET', #{path}, 'v1', #{dataScopeType},
+            #{now}, #{now}, #{actor}, #{actor})
+        """)
     @Options(useGeneratedKeys = true, keyProperty = "id", keyColumn = "id")
     int insertReadEndpoint(ReadEndpointInsert endpoint);
 
     @Insert("""
-            INSERT INTO sys_open_api_read_mapping (endpoint_id, source_path, public_contract_json, source_contract_hash)
-            VALUES (#{id}, #{sourcePath}, #{contract}, #{hash})
-            """)
+        INSERT INTO sys_open_api_read_mapping(endpoint_id, source_path, public_contract_json,
+            source_contract_hash)
+        VALUES (#{id}, #{sourcePath}, #{contract}, #{hash})
+        """)
     int insertReadMapping(@Param("id") long id, @Param("sourcePath") String sourcePath,
                           @Param("contract") String contract, @Param("hash") String hash);
 
     @Update("""
-            UPDATE sys_open_api_read_mapping SET source_contract_hash = #{hash} WHERE endpoint_id = #{id}
-            """)
+        UPDATE sys_open_api_read_mapping
+        SET source_contract_hash = #{hash}
+        WHERE endpoint_id = #{id}
+        """)
     int refreshReadMapping(@Param("id") long id, @Param("hash") String hash);
 
     @Update("""
-            UPDATE sys_open_api_endpoint SET status = #{status}, version = version + 1,
-              updated_by = #{actor}, updated_at = #{now}
-            WHERE id = #{id} AND version = #{version}
-            """)
+        UPDATE sys_open_api_endpoint
+        SET status = #{status},
+            version = version + 1,
+            updated_by = #{actor},
+            updated_at = #{now}
+        WHERE id = #{id}
+            AND version = #{version}
+        """)
     int updateEndpointStatus(@Param("id") long id, @Param("version") long version,
                              @Param("status") EndpointStatus status, @Param("actor") int actor,
                              @Param("now") LocalDateTime now);
@@ -145,31 +151,45 @@ public interface OpenApiAdminMapper {
     AppRow app(@Param("id") long id, @Param("environment") String environment, @Param("lock") boolean lock);
 
     @Insert("""
-            INSERT INTO sys_open_api_app
-              (client_id, name, environment, enabled, token_revision, owner_user_id, description, rate_limit_count,
-               rate_limit_window_seconds, version, created_by, updated_by, created_at, updated_at)
-            VALUES (#{clientId}, #{config.name}, #{environment}, TRUE, 0, #{config.ownerUserId,jdbcType=INTEGER},
-              #{config.description,jdbcType=VARCHAR}, #{config.rateLimitCount}, #{config.rateLimitWindowSeconds},
-              0, #{actor}, #{actor}, #{now}, #{now})
-            """)
+        INSERT INTO sys_open_api_app(client_id, name, environment, enabled, token_revision, owner_user_id,
+            description, rate_limit_count, rate_limit_window_seconds, version, created_by, updated_by,
+            created_at, updated_at)
+        VALUES (#{clientId}, #{config.name}, #{environment}, TRUE, 0,
+            #{config.ownerUserId,jdbcType=INTEGER}, #{config.description,jdbcType=VARCHAR},
+            #{config.rateLimitCount}, #{config.rateLimitWindowSeconds}, 0, #{actor}, #{actor}, #{now},
+            #{now})
+        """)
     @Options(useGeneratedKeys = true, keyProperty = "id", keyColumn = "id")
     int insertApp(NewApp app);
 
     @Update("""
-            UPDATE sys_open_api_app SET name = #{config.name}, owner_user_id = #{config.ownerUserId,jdbcType=INTEGER},
-              description = #{config.description,jdbcType=VARCHAR}, rate_limit_count = #{config.rateLimitCount},
-              rate_limit_window_seconds = #{config.rateLimitWindowSeconds}, version = version + 1,
-              updated_by = #{actor}, updated_at = #{now}
-            WHERE id = #{id} AND environment = #{environment} AND version = #{version}
-            """)
+        UPDATE sys_open_api_app
+        SET name = #{config.name},
+            owner_user_id = #{config.ownerUserId,jdbcType=INTEGER},
+            description = #{config.description,jdbcType=VARCHAR},
+            rate_limit_count = #{config.rateLimitCount},
+            rate_limit_window_seconds = #{config.rateLimitWindowSeconds},
+            version = version + 1,
+            updated_by = #{actor},
+            updated_at = #{now}
+        WHERE id = #{id}
+            AND environment = #{environment}
+            AND version = #{version}
+        """)
     int updateApp(@Param("id") long id, @Param("environment") String environment, @Param("version") long version,
                   @Param("config") AppConfig config, @Param("actor") int actor, @Param("now") LocalDateTime now);
 
     @Update("""
-            UPDATE sys_open_api_app SET enabled = #{enabled}, token_revision = #{tokenRevision},
-              version = version + 1, updated_by = #{actor}, updated_at = #{now}
-            WHERE id = #{id} AND environment = #{environment} AND version = #{version}
-            """)
+        UPDATE sys_open_api_app
+        SET enabled = #{enabled},
+            token_revision = #{tokenRevision},
+            version = version + 1,
+            updated_by = #{actor},
+            updated_at = #{now}
+        WHERE id = #{id}
+            AND environment = #{environment}
+            AND version = #{version}
+        """)
     int updateAppStatus(@Param("id") long id, @Param("environment") String environment, @Param("version") long version,
                         @Param("enabled") boolean enabled, @Param("tokenRevision") long tokenRevision,
                         @Param("actor") int actor, @Param("now") LocalDateTime now);
@@ -190,7 +210,7 @@ public interface OpenApiAdminMapper {
             + " ORDER BY display_name, u.id " + PAGE + END_SCRIPT)
     List<OwnerOption> pageOwners(@Param("keyword") String keyword, @Param("page") Pagination page);
 
-    @Select("SELECT u.id FROM `user` u WHERE u.id = #{id} AND u.enable = 1 FOR UPDATE")
+    @Select("SELECT u.id FROM ` user ` u WHERE u.id = #{id} AND u.enable = 1 FOR UPDATE")
     Integer lockEnabledOwner(@Param("id") int id);
 
     String GRANT_COLUMNS = """
@@ -206,30 +226,44 @@ public interface OpenApiAdminMapper {
     GrantRow lockGrant(@Param("appId") long appId, @Param("endpointId") long endpointId);
 
     @Insert("""
-            INSERT INTO sys_open_api_app_grant (app_id, endpoint_id, status, data_scope_mode, data_scope_json,
-              rate_limit_count, rate_limit_window_seconds, version, created_by, updated_by, created_at, updated_at)
-            VALUES (#{appId}, #{endpointId}, 'GRANTED', #{config.mode}, #{config.scopeJson,jdbcType=VARCHAR},
-              #{config.rateLimitCount,jdbcType=INTEGER}, #{config.rateLimitWindowSeconds,jdbcType=INTEGER},
-              0, #{actor}, #{actor}, #{now}, #{now})
-            """)
+        INSERT INTO sys_open_api_app_grant(app_id, endpoint_id, status, data_scope_mode, data_scope_json,
+            rate_limit_count, rate_limit_window_seconds, version, created_by, updated_by, created_at,
+            updated_at)
+        VALUES (#{appId}, #{endpointId}, 'GRANTED', #{config.mode}, #{config.scopeJson,jdbcType=VARCHAR},
+            #{config.rateLimitCount,jdbcType=INTEGER}, #{config.rateLimitWindowSeconds,jdbcType=INTEGER}, 0,
+            #{actor}, #{actor}, #{now}, #{now})
+        """)
     int insertGrant(@Param("appId") long appId, @Param("endpointId") long endpointId, @Param("config") GrantConfig config,
                     @Param("actor") int actor, @Param("now") LocalDateTime now);
 
     @Update("""
-            UPDATE sys_open_api_app_grant SET status = #{status}, data_scope_mode = #{config.mode},
-              data_scope_json = #{config.scopeJson,jdbcType=VARCHAR}, rate_limit_count = #{config.rateLimitCount,jdbcType=INTEGER},
-              rate_limit_window_seconds = #{config.rateLimitWindowSeconds,jdbcType=INTEGER}, version = version + 1,
-              updated_by = #{actor}, updated_at = #{now}
-            WHERE app_id = #{appId} AND endpoint_id = #{endpointId} AND version = #{version}
-            """)
+        UPDATE sys_open_api_app_grant
+        SET status = #{status},
+            data_scope_mode = #{config.mode},
+            data_scope_json = #{config.scopeJson,jdbcType=VARCHAR},
+            rate_limit_count = #{config.rateLimitCount,jdbcType=INTEGER},
+            rate_limit_window_seconds = #{config.rateLimitWindowSeconds,jdbcType=INTEGER},
+            version = version + 1,
+            updated_by = #{actor},
+            updated_at = #{now}
+        WHERE app_id = #{appId}
+            AND endpoint_id = #{endpointId}
+            AND version = #{version}
+        """)
     int updateGrant(@Param("appId") long appId, @Param("endpointId") long endpointId, @Param("version") long version,
                     @Param("status") GrantStatus status, @Param("config") GrantConfig config,
                     @Param("actor") int actor, @Param("now") LocalDateTime now);
 
     @Update("""
-            UPDATE sys_open_api_app_grant SET status = 'REVOKED', version = version + 1, updated_by = #{actor}, updated_at = #{now}
-            WHERE app_id = #{appId} AND endpoint_id = #{endpointId} AND version = #{version}
-            """)
+        UPDATE sys_open_api_app_grant
+        SET status = 'REVOKED',
+            version = version + 1,
+            updated_by = #{actor},
+            updated_at = #{now}
+        WHERE app_id = #{appId}
+            AND endpoint_id = #{endpointId}
+            AND version = #{version}
+        """)
     int revokeGrant(@Param("appId") long appId, @Param("endpointId") long endpointId, @Param("version") long version,
                     @Param("actor") int actor, @Param("now") LocalDateTime now);
 
@@ -248,26 +282,37 @@ public interface OpenApiAdminMapper {
     SecretRow lockSecret(@Param("appId") long appId, @Param("versionNo") int versionNo);
 
     @Select("""
-            SELECT version_no FROM sys_open_api_app_secret WHERE app_id = #{appId}
-            ORDER BY version_no DESC LIMIT 1 FOR UPDATE
-            """)
+        SELECT version_no
+        FROM sys_open_api_app_secret
+        WHERE app_id = #{appId}
+        ORDER BY version_no DESC
+        LIMIT 1
+        FOR UPDATE
+        """)
     Integer lockLatestSecretVersion(@Param("appId") long appId);
 
     @Insert("""
-            INSERT INTO sys_open_api_app_secret
-              (app_id, version_no, secret_hash, status, expires_at, created_by, updated_by, created_at, updated_at)
-            VALUES (#{appId}, #{versionNo}, #{hash}, 'CANDIDATE', #{expiresAt}, #{actor}, #{actor}, #{now}, #{now})
-            """)
+        INSERT INTO sys_open_api_app_secret(app_id, version_no, secret_hash, status, expires_at, created_by,
+            updated_by, created_at, updated_at)
+        VALUES (#{appId}, #{versionNo}, #{hash}, 'CANDIDATE', #{expiresAt}, #{actor}, #{actor}, #{now},
+            #{now})
+        """)
     int insertSecret(@Param("appId") long appId, @Param("versionNo") int versionNo, @Param("hash") String hash,
                      @Param("expiresAt") LocalDateTime expiresAt, @Param("actor") int actor,
                      @Param("now") LocalDateTime now);
 
     @Update("""
-            UPDATE sys_open_api_app_secret SET status = #{next.status}, expires_at = #{next.expiresAt},
-              activated_at = #{next.activatedAt,jdbcType=TIMESTAMP}, revoked_at = #{next.revokedAt,jdbcType=TIMESTAMP},
-              tokens_revoked_at = #{next.tokensRevokedAt,jdbcType=TIMESTAMP}, updated_by = #{actor}, updated_at = #{now}
-            WHERE app_id = #{appId} AND version_no = #{next.versionNo}
-            """)
+        UPDATE sys_open_api_app_secret
+        SET status = #{next.status},
+            expires_at = #{next.expiresAt},
+            activated_at = #{next.activatedAt,jdbcType=TIMESTAMP},
+            revoked_at = #{next.revokedAt,jdbcType=TIMESTAMP},
+            tokens_revoked_at = #{next.tokensRevokedAt,jdbcType=TIMESTAMP},
+            updated_by = #{actor},
+            updated_at = #{now}
+        WHERE app_id = #{appId}
+            AND version_no = #{next.versionNo}
+        """)
     int updateSecret(@Param("appId") long appId, @Param("next") SecretRow next, @Param("actor") int actor,
                      @Param("now") LocalDateTime now);
 

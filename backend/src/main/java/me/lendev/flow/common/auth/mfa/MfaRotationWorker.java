@@ -25,7 +25,7 @@ public class MfaRotationWorker {
     /**
      * 周期性推进轮转。当前周期遇到存储异常时，由后续周期继续处理。
      */
-    @Scheduled(fixedDelayString = "${security.mfa.rotation-poll-ms:30000}")
+    @Scheduled(scheduler = "maintenanceScheduler", fixedDelayString = "${security.mfa.rotation-poll-ms:30000}")
     void scheduledTick() {
         if (!enabled) {
             return;

@@ -1,32 +1,41 @@
 <template>
   <n-modal
-    v-model:show="show"
+    :key="generation"
+    :show="show"
+    :close-on-esc="!busy"
+    :mask-closable="!busy"
     class="modal-box"
     :style="{ width: modalOptions.width, ...modalOptions.modalStyle }"
     :preset="undefined"
     size="huge"
     :bordered="false"
-    @after-leave="onAfterLeave"
+    :on-after-leave="modalOptions.afterLeave"
+    @update:show="!$event && requestClose()"
   >
-    <n-card :style="modalOptions.contentStyle" :role="role" :closable="modalOptions.closable" @close="close()">
+    <n-card :style="modalOptions.contentStyle" :role="role || 'dialog'" :aria-label="modalOptions.title" :closable="modalOptions.closable && !busy" @close="requestClose()" @submit.prevent="handleOk()" @keydown.enter="enter">
       <template #header>
-        <header class="modal-header">
+        <header ref="header" class="modal-header">
           {{ modalOptions.title }}
         </header>
       </template>
-      <slot />
+      <div :inert="submitting || okLoading">
+        <slot />
+      </div>
 
       <!-- 底部按钮 -->
       <template #footer>
         <slot name="footer">
           <footer v-if="modalOptions.showFooter" class="flex justify-end">
-            <n-button v-if="modalOptions.showCancel" @click="handleCancel()">
+            <n-button v-if="modalOptions.showCancel" :disabled="busy" @click="requestClose()">
               {{ modalOptions.cancelText ?? t('取消') }}
             </n-button>
             <n-button
               v-if="modalOptions.showOk"
               type="primary"
-              :loading="modalOptions.okLoading"
+              :loading="submitting || okLoading"
+              :disabled="closing"
+              :title="saveShortcut ? shortcutLabel('S') : undefined"
+              :aria-keyshortcuts="saveShortcut ? 'Control+s Meta+s' : undefined"
               class="ml-20"
               @click="handleOk()"
             >
@@ -40,10 +49,17 @@
 </template>
 
 <script setup>
+import { cloneDeep, isEqual } from 'lodash-es'
+import { onBeforeUnmount, onDeactivated } from 'vue'
+import { shortcutLabel, useSaveShortcut } from '@/composables/shortcuts'
+import { confirmDiscard, useDirtyGuard } from '@/composables/useDirtyGuard'
+import { focusFirstError } from '@/composables/useForm'
+import { useSubmit } from '@/composables/useSubmit'
 import { t } from '@/i18n'
 import { initDrag } from './utils'
 
 const props = defineProps({
+  saveShortcut: Boolean,
   role: {
     type: String,
     default: undefined,
@@ -97,98 +113,131 @@ const props = defineProps({
     default: () => {},
   },
 })
-// 声明一个show变量，用于控制模态框的显示与隐藏
 const show = ref(false)
-// 声明一个modalOptions变量，用于存储模态框的配置信息
 const modalOptions = ref({})
-
+const header = ref(null)
+const closing = ref(false)
+const { submit, submitting } = useSubmit()
 const okLoading = computed({
-  get() {
-    return !!modalOptions.value?.okLoading
-  },
-  set(v) {
-    if (modalOptions.value) {
-      modalOptions.value.okLoading = v
-    }
+  get: () => !!modalOptions.value.okLoading,
+  set: (value) => {
+    modalOptions.value.okLoading = value
   },
 })
+const busy = computed(() => submitting.value || okLoading.value || closing.value)
+let generation = 0
+let baseline
+const dirty = computed(() => show.value && !!modalOptions.value.model
+  && !isEqual(modalOptions.value.model(), baseline))
+useDirtyGuard(() => dirty.value, () => show.value && busy.value)
 
-// 打开模态框
 async function open(options = {}) {
-  // 将props和options合并赋值给modalOptions
+  if (show.value && busy.value)
+    return
+  const current = ++generation
+  const trigger = document.activeElement
+  baseline = cloneDeep(options.model?.())
   modalOptions.value = {
     ...props,
     ...options,
+    afterLeave() {
+      if (current !== generation || show.value)
+        return
+      baseline = undefined
+      modalOptions.value = {}
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus({ preventScroll: true })
+    },
   }
-
-  // 将show的值设置为true
   show.value = true
   await nextTick()
-  initDrag(
-    Array.prototype.at.call(document.querySelectorAll('.modal-header'), -1),
-    Array.prototype.at.call(document.querySelectorAll('.modal-box'), -1),
-  )
+  if (current === generation && show.value)
+    initDrag(header.value, header.value?.closest('.modal-box'))
 }
 
-// 定义一个close函数，用于关闭模态框
-function close() {
-  show.value = false
-}
-
-// 定义一个handleOk函数，用于处理模态框确定操作
 async function handleOk(data) {
-  // 如果modalOptions中没有onOk函数，则直接关闭模态框
-  if (typeof modalOptions.value.onOk !== 'function') {
-    return close()
+  if (!show.value || busy.value)
+    return
+  const current = generation
+  const outcome = await submit(async () => {
+    try {
+      const result = await modalOptions.value.onOk?.(data)
+      if (current === generation && result !== false)
+        show.value = false
+      return result
+    }
+    catch {
+      // 表单规则与接口负责错误文案，保留当前输入。
+      return false
+    }
+    finally {
+      if (current === generation)
+        okLoading.value = false
+    }
+  })
+  if (outcome === false && current === generation) {
+    await nextTick()
+    focusFirstError(header.value?.closest('.modal-box'))
   }
+  return outcome
+}
+
+async function requestClose(data) {
+  if (!show.value || busy.value)
+    return false
+  const current = generation
+  closing.value = true
   try {
-    // 调用onOk函数，传入data参数
-    const res = await modalOptions.value.onOk(data)
-    // 如果onOk函数的返回值不为false，则关闭模态框
-    if (res !== false)
-      close()
+    if (dirty.value && !(await confirmDiscard(t('关闭将丢失本次未保存的修改。'))))
+      return false
+    if (await modalOptions.value.onCancel?.(data) === false || current !== generation)
+      return false
+    show.value = false
+    return true
   }
-  catch (error) {
-    console.error(error)
-    okLoading.value = false
+  catch {
+    return false
   }
-}
-
-// 定义一个handleCancel函数，用于处理模态框取消操作
-async function handleCancel(data) {
-  // 如果modalOptions中没有onCancel函数，则直接关闭模态框
-  if (typeof modalOptions.value.onCancel !== 'function') {
-    return close()
-  }
-  try {
-    // 调用onCancel函数，传入data参数
-    const res = await modalOptions.value.onCancel(data)
-
-    // 如果onCancel函数的返回值不为false，则关闭模态框
-    if (res !== false)
-      close()
-  }
-  catch (error) {
-    console.error(error)
-    okLoading.value = false
+  finally {
+    closing.value = false
   }
 }
 
-async function onAfterLeave() {
-  await nextTick()
-  initDrag(
-    Array.prototype.at.call(document.querySelectorAll('.modal-header'), -1),
-    Array.prototype.at.call(document.querySelectorAll('.modal-box'), -1),
-  )
+useSaveShortcut(header, () => props.saveShortcut && show.value && !busy.value && modalOptions.value.showFooter && modalOptions.value.showOk, handleOk)
+function enter(event) {
+  if (event.isComposing || event.defaultPrevented || !(event.target instanceof HTMLInputElement)
+    || event.target.closest('[role="combobox"], .n-base-selection, .n-date-picker')
+    || !modalOptions.value.showFooter || !modalOptions.value.showOk) {
+    return
+  }
+  event.preventDefault()
+  void handleOk()
 }
+onDeactivated(() => {
+  show.value = false
+})
+onBeforeUnmount(() => {
+  generation++
+})
 
-// 定义一个defineExpose函数，用于暴露open、close、handleOk、handleCancel函数
 defineExpose({
   open,
-  close,
+  close: requestClose,
+  requestClose,
   handleOk,
-  handleCancel,
+  handleCancel: requestClose,
   okLoading,
   options: modalOptions,
 })
 </script>
+
+<style scoped>
+.modal-box {
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+}
+.modal-box :deep(.n-card__content) {
+  overflow-y: auto;
+  min-height: 0;
+}
+</style>

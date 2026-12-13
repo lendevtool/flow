@@ -7,10 +7,11 @@
     </template>
     <template #action>
       <div class="flex items-center">
+        <span v-if="userIds.length" class="mr-12">{{ t('已选 {0} 人', userIds.length) }}</span>
         <NButton class="mr-12" @click="showHandlers = true">
           {{ t('流程主备') }}
         </NButton>
-        <NButton :disabled="!userIds.length" type="error" @click="handleBatchRemove()">
+        <NButton :disabled="!userIds.length" type="error" @click="assign(false)">
           <i v-if="userIds.length" class="i-material-symbols:delete-outline mr-4 text-18" />
           {{ t('批量取消授权') }}
         </NButton>
@@ -18,7 +19,7 @@
           class="ml-12"
           :disabled="!userIds.length"
           type="primary"
-          @click="handleBatchAdd()"
+          @click="assign(true)"
         >
           <i v-if="userIds.length" class="i-line-md:confirm-circle mr-4 text-18" />
           {{ t('批量授权') }}
@@ -29,9 +30,13 @@
     <MeCrud
       ref="$table"
       v-model:query-items="queryItems"
+      :page-size="20"
+      :page-sizes="[20, 50, 100]"
       :scroll-x="1200"
       :columns="columns"
-      :get-data="api.getAllUsers"
+      :get-data="readUsers"
+      :checked-row-keys="userIds"
+      @on-data-change="rows = $event"
       @on-checked="onChecked"
     >
       <MeQueryItem :label="t('用户名')" :label-width="50">
@@ -63,12 +68,13 @@
 </template>
 
 <script setup>
-import { NButton, NSwitch, NTag } from 'naive-ui'
+import { NButton, NTag } from 'naive-ui'
 import { h } from 'vue'
 import { MeCrud, MeQueryItem } from '@/components'
 import AccountAvatar from '@/components/common/AccountAvatar.vue'
 import PersonLink from '@/components/common/PersonLink.vue'
 import TableActions from '@/components/common/TableActions.vue'
+import { confirmAction } from '@/composables/useConfirmAction'
 import { t } from '@/i18n'
 import { userDisplayName } from '@/i18n/names'
 import { navigationLabel, resourceLabel } from '@/i18n/navigation'
@@ -171,23 +177,13 @@ const columns = computed(() => [
     },
   },
   {
-    title: t('状态'),
+    title: t('用户状态'),
     key: 'enable',
-    width: 100,
-
-    render: row =>
-      h(
-        NSwitch,
-        {
-          size: 'small',
-          rubberBand: false,
-          value: row.enable,
-        },
-        {
-          checked: () => t('启用'),
-          unchecked: () => t('停用'),
-        },
-      ),
+    width: 120,
+    render: row => h(NTag, {
+      size: 'small',
+      type: row.enable ? 'success' : 'default',
+    }, () => t(row.enable ? '启用' : '停用')),
   },
   {
     title: t('操作'),
@@ -208,9 +204,7 @@ const columns = computed(() => [
             icon: assigned ? 'i-material-symbols:delete-outline text-14' : 'i-line-md:confirm-circle text-14',
             type: assigned ? 'error' : 'primary',
             secondary: true,
-            onClick: () => assigned
-              ? handleBatchRemove([row.id])
-              : handleBatchAdd([row.id]),
+            onClick: () => assign(!assigned, [row.id]),
           },
         ],
       })
@@ -223,32 +217,33 @@ function onChecked(rowKeys) {
   userIds.value = rowKeys || []
 }
 
-function handleBatchAdd(ids = userIds.value) {
-  const roleId = route.params.roleId
-  if (!roleId)
-    return $message.error(t('角色异常，请重新选择角色'))
-  if (!ids.length)
-    return $message.error(t('请先选择用户'))
-  $dialog.confirm({
-    content: t('确认分配【{0}】？', roleName.value),
-    async confirm() {
-      await api.addRoleUsers(roleId, { userIds: ids })
-      $table.value?.handleSearch()
-    },
-  })
+const rows = ref([])
+function readUsers(query) {
+  return api.getAllUsers(query, { needTip: false })
 }
-function handleBatchRemove(ids = userIds.value) {
+
+function assign(add, selection = userIds.value) {
   const roleId = route.params.roleId
   if (!roleId)
     return $message.error(t('角色异常，请重新选择角色'))
-  if (!ids.length)
+  const ids = [
+    ...new Set(selection),
+  ]
+  const accounts = rows.value.filter(row => ids.includes(row.id)).map(row => row.username)
+  if (!ids.length || accounts.length !== ids.length)
     return $message.error(t('请先选择用户'))
-  $dialog.confirm({
-    content: t('确认取消分配【{0}】？', roleName.value),
-    async confirm() {
-      await api.removeRoleUsers(roleId, { userIds: ids })
-      $table.value?.handleSearch()
-    },
+  confirmAction({
+    action: add
+      ? t('授权')
+      : t('取消授权'),
+    target: t('{0} · {1} 名用户', roleName.value || roleId, ids.length),
+    impact: accounts.slice(0, 5).join('、') + (ids.length > 5
+      ? '…'
+      : ''),
+    write: () => add
+      ? api.addRoleUsers(roleId, { userIds: ids })
+      : api.removeRoleUsers(roleId, { userIds: ids }),
+    refresh: () => $table.value?.refresh(),
   })
 }
 </script>

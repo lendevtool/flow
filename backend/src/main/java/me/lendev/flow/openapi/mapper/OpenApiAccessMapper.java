@@ -5,6 +5,7 @@ import java.util.List;
 
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
@@ -13,28 +14,46 @@ import org.apache.ibatis.annotations.Select;
  */
 public interface OpenApiAccessMapper {
     @Select("""
-            SELECT id, client_id AS clientId, enabled, token_revision AS tokenRevision FROM sys_open_api_app
-            WHERE client_id = #{clientId} AND environment = #{environment}
-            """)
+        SELECT id,
+            client_id AS clientId,
+            enabled,
+            token_revision AS tokenRevision
+        FROM sys_open_api_app
+        WHERE client_id = #{clientId}
+            AND environment = #{environment}
+        """)
     Client client(@Param("clientId") String clientId, @Param("environment") String environment);
 
     @Select("""
-            SELECT id, secret_hash AS hash FROM sys_open_api_app_secret
-            WHERE app_id = #{appId} AND status IN ('CANDIDATE', 'ACTIVE', 'RETIRING')
-              AND expires_at > #{now} AND tokens_revoked_at IS NULL
-            ORDER BY version_no DESC LIMIT 3
-            """)
+        SELECT id,
+            secret_hash AS hash
+        FROM sys_open_api_app_secret
+        WHERE app_id = #{appId}
+            AND status IN ('CANDIDATE', 'ACTIVE', 'RETIRING')
+            AND expires_at > #{now}
+            AND tokens_revoked_at IS NULL
+        ORDER BY version_no DESC
+        LIMIT 3
+        """)
     List<Secret> signingSecrets(@Param("appId") long appId, @Param("now") LocalDateTime now);
 
     @Select("""
-            SELECT e.endpoint_code AS endpointCode, e.http_method AS httpMethod, e.path_template AS pathTemplate,
-                   e.api_version AS apiVersion, e.data_scope_type AS dataScopeType, m.source_path AS sourcePath,
-                   m.source_contract_hash AS sourceContractHash, m.public_contract_json AS publicContractJson
-            FROM sys_open_api_app_grant g JOIN sys_open_api_endpoint e ON e.id = g.endpoint_id
-            LEFT JOIN sys_open_api_read_mapping m ON m.endpoint_id = e.id
-            WHERE g.app_id = #{appId} AND g.status = 'GRANTED' AND e.status = 'PUBLISHED'
-            ORDER BY e.endpoint_code
-            """)
+        SELECT e.endpoint_code AS endpointCode,
+            e.http_method AS httpMethod,
+            e.path_template AS pathTemplate,
+            e.api_version AS apiVersion,
+            e.data_scope_type AS dataScopeType,
+            m.source_path AS sourcePath,
+            m.source_contract_hash AS sourceContractHash,
+            m.public_contract_json AS publicContractJson
+        FROM sys_open_api_app_grant g
+        JOIN sys_open_api_endpoint e ON e.id = g.endpoint_id
+        LEFT JOIN sys_open_api_read_mapping m ON m.endpoint_id = e.id
+        WHERE g.app_id = #{appId}
+            AND g.status = 'GRANTED'
+            AND e.status = 'PUBLISHED'
+        ORDER BY e.endpoint_code
+        """)
     List<PublishedScope> publishedScopes(@Param("appId") long appId);
 
     String ACCESS_SELECT = """
@@ -67,29 +86,38 @@ public interface OpenApiAccessMapper {
                          @Param("path") String path, @Param("environment") String environment);
 
     @Insert("""
-            <script>
-            INSERT INTO sys_open_api_call_log (request_id, app_id, client_id, endpoint_id, endpoint_code,
+        <script>
+            INSERT INTO sys_open_api_call_log(request_id, app_id, client_id, endpoint_id, endpoint_code,
                 occurred_at, duration_ms, http_status, error_code, source_ip)
-            VALUES <foreach collection='calls' item='row' separator=','>
-               (#{row.requestId}, #{row.appId}, #{row.clientId}, #{row.endpointId}, #{row.endpointCode},
-                #{row.occurredAt}, #{row.durationMs}, #{row.httpStatus}, #{row.errorCode}, #{row.sourceIp})
+            VALUES
+            <foreach collection='calls' item='row' separator=','>
+                (#{row.requestId}, #{row.appId}, #{row.clientId}, #{row.endpointId}, #{row.endpointCode},
+                    #{row.occurredAt}, #{row.durationMs}, #{row.httpStatus}, #{row.errorCode}, #{row.sourceIp})
             </foreach>
-            </script>
-            """)
+        </script>
+        """)
+    @Options(timeout = 3)
     int insertCalls(@Param("calls") List<Call> calls);
 
     @Select("""
-            SELECT id FROM sys_open_api_call_log WHERE occurred_at < #{cutoff}
-            ORDER BY occurred_at, id LIMIT #{limit}
-            """)
+        SELECT id
+        FROM sys_open_api_call_log
+        WHERE occurred_at < #{cutoff}
+        ORDER BY occurred_at,
+            id
+        LIMIT #{limit}
+        """)
     List<Long> expiredCalls(@Param("cutoff") LocalDateTime cutoff, @Param("limit") int limit);
 
     @Delete("""
-            <script>
-            DELETE FROM sys_open_api_call_log WHERE id IN
-            <foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>
-            </script>
-            """)
+        <script>
+            DELETE FROM sys_open_api_call_log
+            WHERE id IN
+            <foreach collection='ids' item='id' open='(' separator=',' close=')'>
+                #{id}
+            </foreach>
+        </script>
+        """)
     int deleteCalls(@Param("ids") List<Long> ids);
 
     record Client(long id, String clientId, boolean enabled, long tokenRevision) {

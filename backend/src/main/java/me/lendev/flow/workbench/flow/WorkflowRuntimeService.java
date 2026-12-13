@@ -127,7 +127,7 @@ class WorkflowRuntimeService {
     private WorkflowEvent submit(WorkflowRun flow, int actor, Action input, LocalDateTime now,
                                  List<WorkflowAttempt> completed, JsonNode records) {
         var task = tasks.openTask(flow, actor, input.todoId(), false);
-        var primaryHandlers = people.requirePrimaryHandlers(flow.definition().nodes());
+        var primaryHandlers = people.requirePrimaryHandlers(flow.futureNodes());
         var attempt = flow.attempt(task.getNodeInstanceId());
         var node = flow.node(attempt.getNodeKey());
         var current = repository.values(flow.row().getFieldValuesJson());

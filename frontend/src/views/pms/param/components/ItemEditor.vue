@@ -3,7 +3,8 @@
     <div class="mb-16 flex items-center gap-8 text-13 opacity-70">
       <i class="i-fe:folder" />{{ displayName(group.name, group.nameEn) }} <span> / {{ group.code }}</span>
     </div>
-    <n-form ref="formRef" :model="form" :rules="rules" label-placement="top" class="item-form">
+    <EditConflict v-if="conflict" :loading="saving" @reload="reload(readLatest)" />
+    <n-form ref="formRef" :disabled="saving" :model="form" :rules="rules" label-placement="left" label-align="left" label-width="clamp(84px, 22vw, 112px)" class="item-form">
       <div class="form-grid">
         <n-form-item :label="t('编码')" path="code">
           <n-input v-model:value="form.code" :disabled="!!form.id" :maxlength="64" :placeholder="t('字典选项值或配置编码')" />
@@ -77,7 +78,7 @@
         <n-button :disabled="saving" @click="show = false">
           {{ t('取消') }}
         </n-button>
-        <n-button type="primary" :loading="saving" @click="save">
+        <n-button type="primary" :loading="saving" :disabled="conflict" @click="save(write)">
           {{ t('保存') }}
         </n-button>
       </div>
@@ -86,6 +87,8 @@
 </template>
 
 <script setup>
+import EditConflict from '@/components/common/EditConflict.vue'
+import { useEditRevision } from '@/composables/useEditRevision'
 import { t } from '@/i18n'
 import { displayName } from '@/i18n/names'
 import api from '../api'
@@ -94,7 +97,7 @@ import FieldInput from './FieldInput.vue'
 
 const emit = defineEmits(['saved'])
 const show = ref(false)
-const saving = ref(false)
+const { saving, conflict, save, reload } = useEditRevision()
 const formRef = ref(null)
 const group = ref({})
 const form = ref({ extra: {} })
@@ -144,6 +147,7 @@ function fieldRule(field) {
   }
 }
 function open(category, record) {
+  conflict.value = false
   group.value = toPlain(category)
   form.value = record
     ? toPlain(record)
@@ -181,9 +185,14 @@ async function loadWorkbenchDictionaries(sequence) {
       dictionaryLoading.value = false
   }
 }
-async function save() {
-  if (saving.value)
-    return
+async function readLatest() {
+  const [{ data: category }, { data: record }] = await Promise.all([
+    api.group(group.value.id),
+    api.item(group.value.id, form.value.id),
+  ])
+  open(category, record)
+}
+async function write() {
   try {
     await formRef.value.validate()
   }
@@ -202,23 +211,18 @@ async function save() {
     $message.error(t('扩展属性格式错误：{0}', error.message))
     return
   }
-  saving.value = true
-  try {
-    const payload = itemPayload({
-      ...form.value,
-      name: form.value.name.trim(),
-      extra,
-    })
-    if (form.value.id)
-      await api.updateItem(group.value.id, form.value.id, payload)
-    else
-      await api.createItem(group.value.id, payload)
-    show.value = false
-    $message.success(t('保存成功'))
-    emit('saved', group.value.id)
-  }
-  catch { /* Request client displays write errors. */ }
-  finally { saving.value = false }
+  const payload = itemPayload({
+    ...form.value,
+    name: form.value.name.trim(),
+    extra,
+  })
+  if (form.value.id)
+    await api.updateItem(group.value.id, form.value.id, payload, form.value.editRevision)
+  else
+    await api.createItem(group.value.id, payload)
+  show.value = false
+  $message.success(t('保存成功'))
+  emit('saved', group.value.id)
 }
 defineExpose({ open })
 </script>

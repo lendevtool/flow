@@ -36,10 +36,10 @@ class AuditOutboxTest extends ApiTestBase {
     AuditQueryMapper logs;
     @Autowired
     SqlSessionFactory sqlSessions;
-    private AuditStore store;
+    AuditStore store;
     private AuditWorker worker;
-    private AuditProperties properties;
-    private MutableClock clock;
+    AuditProperties properties;
+    MutableClock clock;
     private TransactionTemplate tx;
 
     @BeforeEach
@@ -54,7 +54,7 @@ class AuditOutboxTest extends ApiTestBase {
         tx = new TransactionTemplate(manager);
     }
 
-    private AuditEvent event() {
+    AuditEvent event() {
         var snapshots = new AuditSnapshots(objectMapper);
         var ref = new AuditObject("PARAM_ITEM", "12", "home", "首页", "PARAM_GROUP", "4");
         var change = snapshots.created(snapshots.capture(ref,
@@ -67,7 +67,7 @@ class AuditOutboxTest extends ApiTestBase {
                 .result("SUCCESS").sourceType("SYSTEM").objects(List.of(change)).build();
     }
 
-    private long enqueue(AuditEvent event) {
+    long enqueue(AuditEvent event) {
         return tx.execute(status -> store.enqueue(event));
     }
 

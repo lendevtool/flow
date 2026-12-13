@@ -80,10 +80,13 @@
           <MeCrud
             ref="$table"
             :key="currentMenu.id"
+            :page-size="20"
+            :page-sizes="[20, 50, 100]"
             :columns="btnsColumns"
             :scroll-x="-1"
             :get-data="api.getButtons"
-            :query-items="{ parentId: currentMenu.id }"
+            :remote="false"
+            :scope="{ parentId: currentMenu.id }"
           />
         </template>
         <n-empty v-else class="h-450 f-c-c" size="large" :description="t('请选择菜单查看详情')" />
@@ -106,6 +109,7 @@ import { NButton, NSwitch } from 'naive-ui'
 import { MeCrud } from '@/components'
 import OrderEditor from '@/components/common/OrderEditor.vue'
 import TableActions from '@/components/common/TableActions.vue'
+import { confirmAction } from '@/composables/useConfirmAction'
 import { t } from '@/i18n'
 import { resourceLabel } from '@/i18n/navigation'
 import { usePermissionStore, useUserStore } from '@/store'
@@ -157,7 +161,7 @@ async function initData(data) {
     resourceTree.value = res?.data || []
     currentMenu.value = findResource(treeData.value, (buttonChanged ? null : data?.id) ?? currentMenu.value?.id)
     if (buttonChanged)
-      await $table.value?.handleSearch(true)
+      await $table.value?.refresh()
   }
   catch { /* Request client displays read errors. */ }
   finally {
@@ -204,7 +208,7 @@ async function saveOrder() {
     $message.success(t('排序已保存'))
     await initData()
     if (parentId === currentMenu.value?.id)
-      await $table.value?.handleSearch(true)
+      await $table.value?.refresh()
   }
   catch { /* Request client displays write errors. */ }
   finally { savingOrder.value = false }
@@ -269,7 +273,7 @@ const btnsColumns = computed(() => [
           label: t('删除'),
           icon: 'i-material-symbols:delete-outline text-14',
           type: 'error',
-          onClick: () => handleDeleteBtn(row.id),
+          onClick: () => handleDeleteBtn(row),
         },
       ],
     }),
@@ -303,41 +307,43 @@ function handleEditBtn(row) {
   })
 }
 
-function handleDeleteBtn(id) {
-  const d = $dialog.warning({
-    content: t('确定删除？'),
-    title: t('提示'),
-    positiveText: t('确定'),
-    negativeText: t('取消'),
-    async onPositiveClick() {
-      try {
-        d.loading = true
-        await api.deletePermission(id)
-        $message.success(t('删除成功'))
-        await initData({ type: 'BUTTON' })
-        d.loading = false
-      }
-      catch (error) {
-        console.error(error)
-        d.loading = false
-      }
-    },
+function targetName(row) {
+  return `${resourceLabel(currentMenu.value)} / ${resourceLabel(row)} (${row.code})`
+}
+
+function handleDeleteBtn(row) {
+  const { id } = row
+  confirmAction({
+    action: t('删除按钮'),
+    target: targetName(row),
+    write: () => api.deletePermission(id),
+    refresh: () => initData({ type: 'BUTTON' }),
   })
 }
 
-async function handleEnable(item) {
-  try {
-    item.enableLoading = true
-    await api.savePermission(item.id, {
-      enable: !item.enable,
+async function handleEnable(row) {
+  if (row.enableLoading)
+    return
+  const { id } = row
+  if (row.enable) {
+    return confirmAction({
+      action: t('停用按钮'),
+      target: targetName(row),
+      write: () => api.savePermission(id, { enable: false }),
+      refresh: () => $table.value?.refresh(),
     })
-    $message.success(t('操作成功'))
-    $table.value?.handleSearch()
-    item.enableLoading = false
   }
-  catch (error) {
-    console.error(error)
-    item.enableLoading = false
+  row.enableLoading = true
+  try {
+    await api.savePermission(id, { enable: true })
+    $message.success(t('操作成功'))
+    await $table.value?.refresh()
+  }
+  catch {
+    // 保持原开关状态，接口错误由拦截器提示。
+  }
+  finally {
+    row.enableLoading = false
   }
 }
 </script>

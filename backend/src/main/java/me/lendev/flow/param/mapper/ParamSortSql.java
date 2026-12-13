@@ -10,7 +10,7 @@ final class ParamSortSql {
                 <foreach collection="positions" index="id" item="position">
                     WHEN #{id} THEN #{position}
                 </foreach>
-                ELSE sort END,
+                ELSE sort END, editRevision = editRevision + 1,
                 updatedBy = #{actor}, updatedAt = #{now}
             WHERE id IN
                 <foreach collection="positions" index="id" item="position" open="(" separator="," close=")">

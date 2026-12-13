@@ -150,15 +150,11 @@ class DocumentService implements DocumentCenter {
     }
 
     List<DocumentGenerationFiles.Unadopted> unadoptedGenerationVersions(java.time.LocalDateTime before) {
-        return repository.unadoptedGenerationVersions(before).stream().map(version -> {
-            var document = repository.get(version.getDocumentId(), false);
-            return new DocumentGenerationFiles.Unadopted(DocumentGenerationFiles.Target.valueOf(document.getBusinessType()),
-                    Long.parseLong(document.getBusinessId()), version.getDocumentId(), version.getId());
-        }).toList();
+        return repository.unadoptedGenerationVersions(before);
     }
 
-    void discardGenerationVersion(BusinessRecord owner, long documentId, long versionId, int actor) {
-        mutations.discardGenerationVersion(owner, documentId, versionId, actor);
+    boolean discardGenerationVersion(BusinessRecord owner, long documentId, long versionId, int actor) {
+        return mutations.discardGenerationVersion(owner, documentId, versionId, actor);
     }
 
     @Override

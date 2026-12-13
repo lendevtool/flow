@@ -11,7 +11,8 @@ export const naiveThemeOverrides = {
   },
 }
 
-export const basePermissions = [
+export const demoMode = import.meta.env.DEV && import.meta.env.MODE === 'mock'
+const demoPermissions = [
   {
     code: 'ExternalLink',
     name: '外链(可内嵌打开)',
@@ -44,3 +45,6 @@ export const basePermissions = [
     ],
   },
 ]
+export const basePermissions = demoMode
+  ? demoPermissions
+  : []

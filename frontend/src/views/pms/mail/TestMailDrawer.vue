@@ -4,7 +4,7 @@
       <p class="mb-16 mt-0">
         {{ t('将使用已保存的模板「{0}」发送一封测试邮件。', template.name) }}
       </p>
-      <n-form :disabled="sending || !!result" label-placement="top">
+      <n-form :disabled="sending || !!result" label-placement="left" label-align="left" label-width="clamp(84px, 22vw, 112px)">
         <n-form-item :label="t('测试收件邮箱')" required>
           <n-input v-model:value="address" :maxlength="254" :input-props="{ 'aria-label': t('测试收件邮箱'), 'inputmode': 'email' }" />
         </n-form-item>

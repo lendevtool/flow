@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 class DocumentGenerationMaintenance {
     private final DocumentGenerationService generations;
 
-    @Scheduled(initialDelayString = "${document.generation.maintenance-delay:60s}",
+    @Scheduled(scheduler = "maintenanceScheduler", initialDelayString = "${document.generation.maintenance-delay:60s}",
             fixedDelayString = "${document.generation.maintenance-delay:60s}")
     public void maintain() {
         generations.maintain();

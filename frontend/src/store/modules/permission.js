@@ -5,6 +5,9 @@ import { externalNavigationTarget, internalNavigationPath } from '@/utils/naviga
 
 export const usePermissionStore = defineStore('permission', {
   state: () => ({
+    startup: 'idle',
+    roleUnavailable: false,
+    retryTarget: null,
     accessRoutes: [],
     permissions: [],
     menus: [],
@@ -64,7 +67,10 @@ export const usePermissionStore = defineStore('permission', {
     },
     getMenuItem(item, parent) {
       const route = this.generateRoute(item, item.show ? null : parent?.key)
-      if (item.enable && route.path) {
+      const children = item.children?.filter(item => item.type === 'MENU') || []
+      // 部分目录保留了历史路径（如 /base），仅用于组织子菜单。
+      const groupOnly = children.length > 0 && !route.component && !route.redirect
+      if (item.enable && route.path && !groupOnly) {
         this.accessRoutes.push(route)
         // 新旧分配页面沿用同一权限资源，存量菜单配置无需迁移。
         if (item.code === 'RoleUser') {
@@ -79,12 +85,11 @@ export const usePermissionStore = defineStore('permission', {
       const menuItem = {
         label: () => resourceLabel(item),
         key: route.name,
-        path: route.path,
+        path: groupOnly ? undefined : route.path,
         originPath: route.meta.originPath,
         icon: () => h('i', { class: `${route.meta.icon} text-16` }),
         order: item.order ?? 0,
       }
-      const children = item.children?.filter(item => item.type === 'MENU') || []
       if (children.length) {
         menuItem.children = children
           .map(child => this.getMenuItem(child, menuItem))

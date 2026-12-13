@@ -181,7 +181,7 @@ class DocumentRepository {
                 .where(DOCUMENT_VERSION_ROW.DOCUMENT_ID.eq(documentId).and(DOCUMENT_VERSION_ROW.ID.eq(versionId))));
     }
 
-    List<DocumentVersionRow> unadoptedGenerationVersions(LocalDateTime before) {
+    List<DocumentGenerationFiles.Unadopted> unadoptedGenerationVersions(LocalDateTime before) {
         return versions.unadoptedGenerationVersions(before);
     }
 

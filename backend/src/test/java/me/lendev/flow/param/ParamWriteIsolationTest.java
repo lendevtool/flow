@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 
 import me.lendev.flow.common.exception.BadRequestException;
+import me.lendev.flow.common.exception.EditRevisionConflictException;
+import me.lendev.flow.common.validation.EditRevisions;
 import me.lendev.flow.document.DocumentDimensions;
 import me.lendev.flow.param.domain.*;
 import me.lendev.flow.param.mapper.*;
@@ -32,13 +34,16 @@ class ParamWriteIsolationTest {
     final ParamFieldValidator validator = mock(ParamFieldValidator.class);
     final ParamService service = new ParamService(groups, items, mock(UserMapper.class), validator,
             mock(ParamLookupCache.class), new TodoDimensionParameters(groups, items, new ObjectMapper()),
-            mock(DocumentDimensions.class), new ObjectMapper());
+            mock(DocumentDimensions.class), new ObjectMapper(), new EditRevisions(false));
 
     ParamGroup owner() {
         var group = new ParamGroup();
         group.setId(1L);
         group.setCode("config");
         group.setVersion(1L);
+        group.setEditRevision(0L);
+        when(groups.edit(any())).thenReturn(1);
+        when(groups.touch(any())).thenReturn(1);
         when(groups.selectOneByQuery(any(QueryWrapper.class))).thenReturn(group);
         return group;
     }
@@ -98,9 +103,24 @@ class ParamWriteIsolationTest {
         request.setFieldConfig(new ObjectMapper().createObjectNode());
         try (var identity = mockStatic(StpUtil.class)) {
             identity.when(StpUtil::getLoginIdAsLong).thenReturn(1L);
-            service.updateGroup(1L, request);
+            service.updateGroup(1L, request, 0L);
         }
         verify(validator).change(isNull(), eq(request.getFieldConfig()), eq(List.of(current)));
+    }
+
+    @Test
+    void rejectedConditionalWritesCannotBeReportedAsSuccessfulEdits() {
+        var group = owner();
+        var request = new ParamGroupRequest();
+        request.setCode(group.getCode());
+        request.setName("配置");
+        when(groups.edit(group)).thenReturn(0, 2);
+        try (var identity = mockStatic(StpUtil.class)) {
+            identity.when(StpUtil::getLoginIdAsLong).thenReturn(1L);
+            assertThrows(EditRevisionConflictException.class, () -> service.updateGroup(1L, request, 0L));
+            assertThrows(IllegalStateException.class, () -> service.updateGroup(1L, request, 0L));
+        }
+        assertEquals(1L, group.getVersion());
     }
 
     @Test
@@ -113,7 +133,7 @@ class ParamWriteIsolationTest {
         request.setFieldConfig(group.getFieldConfig().deepCopy());
         try (var identity = mockStatic(StpUtil.class)) {
             identity.when(StpUtil::getLoginIdAsLong).thenReturn(1L);
-            service.updateGroup(1L, request);
+            service.updateGroup(1L, request, 0L);
         }
         verifyNoInteractions(items);
     }
@@ -130,6 +150,6 @@ class ParamWriteIsolationTest {
         service.sort(1L, request);
 
         verify(items, never()).updateSort(anyMap(), anyLong(), any());
-        verify(groups, never()).update(any(ParamGroup.class), anyBoolean());
+        verify(groups, never()).touch(any());
     }
 }

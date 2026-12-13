@@ -1,6 +1,7 @@
 import { cloneDeep } from 'lodash-es'
 import { t } from '@/i18n'
 import { useForm, useModal } from '.'
+import { confirmAction } from './useConfirmAction'
 
 const ACTIONS = {
   view: '查看{0}',
@@ -39,6 +40,9 @@ export function useCrud({ name, initForm = {}, doCreate, doDelete, doUpdate, ref
     modalForm.value = cloneDeep(row || {})
     modalRef.value?.open({
       ...options,
+      model: action === 'view'
+        ? undefined
+        : () => modalForm.value,
       async onOk() {
         if (typeof onOk === 'function') {
           return await onOk()
@@ -77,38 +81,25 @@ export function useCrud({ name, initForm = {}, doCreate, doDelete, doUpdate, ref
       const data = await action.api()
       action.cb()
       okLoading.value = false
-      data && refresh(data)
+      if (data)
+        refresh(data, true)
     }
-    catch (error) {
-      console.error(error)
+    catch {
       okLoading.value = false
       return false
     }
   }
 
   /** 删除 */
-  function handleDelete(id, confirmOptions) {
+  function handleDelete(id, target, impact) {
     if (!id && id !== 0)
       return
-    const d = $dialog.warning({
-      content: t('确定删除？'),
-      title: t('提示'),
-      positiveText: t('确定'),
-      negativeText: t('取消'),
-      async onPositiveClick() {
-        try {
-          d.loading = true
-          const data = await doDelete(id)
-          $message.success(t('删除成功'))
-          d.loading = false
-          refresh(data, true)
-        }
-        catch (error) {
-          console.error(error)
-          d.loading = false
-        }
-      },
-      ...confirmOptions,
+    confirmAction({
+      action: t('删除{0}', t(name)),
+      target,
+      impact,
+      write: () => doDelete(id),
+      refresh: () => refresh(undefined, true),
     })
   }
 

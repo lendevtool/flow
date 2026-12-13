@@ -7,7 +7,7 @@
       v-for="(item, index) of breadItems"
       v-else
       :key="item.code"
-      :clickable="!!item.path"
+      :clickable="nav.entries.has(item.code)"
       @click="handleItemClick(item)"
     >
       <n-dropdown
@@ -25,9 +25,10 @@
 
 <script setup>
 import { resourceLabel } from '@/i18n/navigation'
+import { useNavigation } from '@/layouts/navigation/navigation'
 import { usePermissionStore } from '@/store'
 
-const router = useRouter()
+const nav = useNavigation()
 const route = useRoute()
 const permissionStore = usePermissionStore()
 
@@ -57,13 +58,13 @@ function findMatchs(tree, code, parents = []) {
 
 function handleItemClick(item) {
   if (item.path && item.code !== route.name) {
-    router.push(item.path)
+    nav.navigate(item.code)
   }
 }
 
 function getDropOptions(list = []) {
   return list
-    .filter(item => item.show)
+    .filter(item => nav.entries.has(item.code))
     .map(child => ({
       label: resourceLabel(child),
       key: child.code,
@@ -73,7 +74,7 @@ function getDropOptions(list = []) {
 
 function handleDropSelect(code) {
   if (code && code !== route.name) {
-    router.push({ name: code })
+    nav.navigate(code)
   }
 }
 </script>

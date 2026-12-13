@@ -358,6 +358,14 @@ public class ManagedReadRegistry implements SmartInitializingSingleton {
     }
 
     public record Field(String name, String type, boolean nullable, String format) {
+        /**
+         * 阻止缺少字段名的历史快照进入投影匹配，按无效契约处理。
+         */
+        public Field {
+            if (name == null || name.isBlank()) {
+                throw new IllegalArgumentException("公开字段名不能为空");
+            }
+        }
     }
 
     public record Route(String path, String method) {

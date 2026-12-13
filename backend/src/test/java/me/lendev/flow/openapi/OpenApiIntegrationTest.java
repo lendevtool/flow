@@ -601,15 +601,18 @@ class OpenApiIntegrationTest extends ApiTestBase {
         assertEquals(429, appBusy.status());
     }
 
+    @Autowired
+    private OpenApiCallProperties callProperties;
+
     @Test
     void writesIdentifiedCallsAndPrunesExpiredMetadata() {
-        var calls = new OpenApiCalls(accessMapper, settings);
-        var recognized = new OpenApiCalls.Context("open-api-kept", "127.0.0.1");
+        var calls = new OpenApiCalls(accessMapper, settings, callProperties, java.time.Clock.systemUTC());
+        var recognized = calls.start("open-api-kept", "127.0.0.1");
         recognized.application(3, "fixture-client");
         recognized.endpoint(1L, "trading-calendar.markets.read");
         recognized.failed("RATE_LIMITED");
         calls.finish(recognized, 429);
-        calls.finish(new OpenApiCalls.Context("open-api-anonymous", "127.0.0.1"), 401);
+        calls.finish(calls.start("open-api-anonymous", "127.0.0.1"), 401);
         calls.flush();
 
         var old = new OpenApiAccessMapper.Call("open-api-expired", 3, "fixture-client", 1L, "trading-calendar.markets.read",

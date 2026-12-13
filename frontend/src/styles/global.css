@@ -10,6 +10,11 @@ body {
   height: 100%;
 }
 
+:where(button, a, [tabindex], [role='button']):focus-visible {
+  outline: 2px solid rgb(var(--primary-color));
+  outline-offset: 2px;
+}
+
 /* transition fade-slide */
 .fade-slide-leave-active,
 .fade-slide-enter-active {

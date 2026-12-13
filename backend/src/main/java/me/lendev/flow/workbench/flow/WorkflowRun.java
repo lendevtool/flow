@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import me.lendev.flow.pms.workflownotification.WorkflowNoticeQueue.TaskTrigger;
 import me.lendev.flow.workbench.flow.WorkflowDefinitionModels.Node;
@@ -78,6 +79,18 @@ record WorkflowRun(FlowInstance row, View definition, List<WorkflowAttempt> atte
      */
     Node stage(int order) {
         return children(null).stream().filter(item -> item.order() == order).findFirst().orElseThrow();
+    }
+
+    /**
+     * 当前阶段的任务已经分派。只对后续阶段校验主办，含并行阶段的全部子节点。
+     * 子节点的 order 仅用于同级排序，阶段号以其父节点为准。驳回后按重开的阶段重新计算。
+     */
+    List<Node> futureNodes() {
+        var stages = children(null).stream().filter(root -> root.order() > row.getCurrentStepNo())
+                .map(Node::key).collect(Collectors.toSet());
+        return definition.nodes().stream()
+                .filter(node -> stages.contains(node.parentKey() == null ? node.key() : node.parentKey()))
+                .toList();
     }
 
     /**

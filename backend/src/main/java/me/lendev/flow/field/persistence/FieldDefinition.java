@@ -20,6 +20,10 @@ public class FieldDefinition {
 
     @Id(keyType = KeyType.Auto)
     private Long id;
+    /**
+     * 仅跟踪本行可编辑内容，不参与业务配置快照。
+     */
+    private Long editRevision;
     private String code;
     private String name;
     private String nameEn;

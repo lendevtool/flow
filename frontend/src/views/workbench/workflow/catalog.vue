@@ -4,12 +4,13 @@
     <div class="h-full flex flex-col">
       <n-alert v-if="listFailed" type="error" class="mb-12 shrink-0">
         {{ t('加载失败') }}
-        <n-button text @click="table?.handleSearch(true)">
+        <n-button text @click="table?.retry()">
           {{ t('重试') }}
         </n-button>
       </n-alert>
       <MeCrud
         ref="table"
+        failure-mode="external"
         :columns="columns"
         :get-data="api.catalog"
         :page-size="20"

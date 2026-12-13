@@ -239,7 +239,11 @@ function handleOpen(options = {}) {
     ...row,
   }
   parentIdDisabled.value = !!row.parentId && row.type === 'BUTTON'
-  modalRef.value.open({ ...rest, onOk: onSave })
+  modalRef.value.open({
+    ...rest,
+    model: () => modalForm.value,
+    onOk: onSave,
+  })
 }
 
 async function onSave() {

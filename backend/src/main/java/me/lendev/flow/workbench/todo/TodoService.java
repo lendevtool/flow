@@ -3,33 +3,22 @@ package me.lendev.flow.workbench.todo;
 import static me.lendev.flow.common.auth.PermissionCode.WORKBENCH_TODO_ASSIGN;
 import static me.lendev.flow.workbench.todo.TodoModels.*;
 
-import cn.hutool.crypto.digest.DigestUtil;
-import com.fasterxml.jackson.annotation.JsonInclude;
-
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import me.lendev.flow.audit.AuditParticipants;
-import me.lendev.flow.audit.AuditSystemContext;
 import me.lendev.flow.common.exception.BadRequestException;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
-import tools.jackson.databind.ObjectMapper;
 
 /**
  * 待办查询、命令分发及业务模块接入。
@@ -38,19 +27,15 @@ import tools.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 @Slf4j
 public class TodoService {
+    static final String WORKFLOW = "workflow";
+    static final String PROCESS_INSTANCE = "PROCESS_INSTANCE";
+    static final String WORKFLOW_SCOPE = "MODULE:" + WORKFLOW;
+    static final String INVALID_SOURCE = "error.todo.source";
+    static final String INVALID_REQUEST = "error.todo.request";
 
-    private static final String WORKFLOW = "workflow";
-    private static final String PROCESS_INSTANCE = "PROCESS_INSTANCE";
-    private static final String WORKFLOW_SCOPE = "MODULE:" + WORKFLOW;
-    private static final String INVALID_SOURCE = "error.todo.source";
-    private static final String INVALID_REQUEST = "error.todo.request";
-    private final TodoRepository repository;
-    private final TodoMutations mutations;
-    private final TodoSchedule schedule;
-    private final TodoPersonalDimensions personal;
-    private final TodoPublicDimensions publicDimensions;
-    private final ObjectMapper json;
-    private final List<TodoBusinessSource> businessSources;
+    private final TodoQueries todoQueries;
+    private final BusinessTodoCommands businessTodoCommands;
+    private final AggregateTodoCommands aggregateTodoCommands;
 
     /**
      * 分页查询待办并附带各范围计数与个人标记。
@@ -61,11 +46,7 @@ public class TodoService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public TodoPage list(TodoQuery query, int viewer) {
-        LocalDate today = schedule.today();
-        var textSlots = textSlots(query, definitionsForFilters(query, viewer));
-        var counts = repository.counts(query, viewer, today, textSlots);
-        var records = decorate(repository.page(query, viewer, today, textSlots), viewer);
-        return new TodoPage(records, counts.get(query.scope()), counts);
+        return todoQueries.list(query, viewer);
     }
 
     /**
@@ -75,11 +56,7 @@ public class TodoService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<CalendarTodo> calendar(TodoQuery query, int viewer) {
-        if (query.from() == null || query.to() == null || ChronoUnit.DAYS.between(query.from(), query.to()) >= 42) {
-            throw BadRequestException.localized("error.todo.calendar-range");
-        }
-        var textSlots = textSlots(query, definitionsForFilters(query, viewer));
-        return repository.calendar(query, viewer, schedule.today(), textSlots);
+        return todoQueries.calendar(query, viewer);
     }
 
     /**
@@ -90,36 +67,14 @@ public class TodoService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Statistic> statistics(TodoQuery query, String groupBy, int viewer) {
-        if (groupBy == null || !groupBy.matches("(public|personal):[1-5]")) {
-            throw BadRequestException.localized("error.todo.query");
-        }
-        boolean privateGroup = groupBy.startsWith("personal");
-        int slot = Character.digit(groupBy.charAt(groupBy.length() - 1), 10);
-        var personalDefinitions = privateGroup ? personal.list(viewer) : definitionsForFilters(query, viewer);
-        Map<String, String> names = privateGroup
-                ? personalDefinitions.stream().filter(item -> item.slot() == slot).findFirst()
-                .map(item -> item.options().stream().collect(Collectors.toMap(
-                        PersonalOption::key, PersonalOption::name)))
-                .orElseGet(Map::of)
-                : publicDimensions.list().stream().filter(item -> item.slot() == slot).findFirst()
-                .map(item -> item.options().stream().collect(java.util.stream.Collectors.toMap(
-                        option -> Long.toString(option.id()), TodoPublicDimensions.Option::name)))
-                .orElseGet(Map::of);
-        return repository.statistics(query, viewer, schedule.today(), privateGroup, slot,
-                        textSlots(query, personalDefinitions)).stream()
-                .map(row -> new Statistic(row.key(), row.key() == null ? "未填写" : names.getOrDefault(row.key(), row.key()),
-                        row.total(), row.open(), row.done(), row.overdue()))
-                .sorted(Comparator.comparingLong(Statistic::total).reversed().thenComparing(Statistic::name)).toList();
+        return todoQueries.statistics(query, groupBy, viewer);
     }
 
-    private List<PersonalDimension> definitionsForFilters(TodoQuery query, int viewer) {
-        return query.personalFilters().isEmpty() ? List.of() : personal.list(viewer);
-    }
-
-    private static Set<Integer> textSlots(TodoQuery query, List<PersonalDimension> definitions) {
-        return definitions.stream().filter(field -> field.options().isEmpty()
-                        && query.personalFilters().containsKey(field.slot()))
-                .map(PersonalDimension::slot).collect(Collectors.toSet());
+    /**
+     * 批量筛选当前用户可见的待办 ID，供关联业务按权限展示。
+     */
+    public Set<Long> visibleIds(List<Long> ids, int viewer) {
+        return todoQueries.visibleIds(ids, viewer);
     }
 
     /**
@@ -128,29 +83,14 @@ public class TodoService {
      * @throws TodoNotFoundException 待办不存在或当前人不是负责人/发起人
      */
     public Todo detail(long id, int viewer) {
-        var todo = mutations.get(id);
-        requireVisible(todo, viewer);
-        var tags = personal.values(viewer, List.of(id)).getOrDefault(id, Map.of());
-        return decorate(todo, tags, viewer, true);
+        return todoQueries.detail(id, viewer);
     }
 
     /**
      * 手动创建待办，以请求键幂等；改派他人需待办改派权限。
      */
     Todo create(Write input, int viewer) {
-        Write request = normalize(input, viewer);
-        requireKey(request.requestKey());
-        if (request.assigneeUserId() != viewer) {
-            TodoAccess.permit(WORKBENCH_TODO_ASSIGN);
-        }
-        var tags = TodoPersonalDimensions.normalizeCreateTags(input.personalDimensions());
-        String hash = hash(request, null, tags);
-        String scope = "USER:" + viewer;
-        var owner = requireUser(viewer);
-        Todo todo = createOnce(request, new TodoRepository.Creation(Origin.MANUAL, viewer, owner.name(),
-                null, scope, hash, null, tags));
-        log.info("手动待办创建成功，待办 ID={}，负责人 ID={}，创建人 ID={}", todo.id(), todo.assigneeUserId(), viewer);
-        return decorate(List.of(todo), viewer).getFirst();
+        return businessTodoCommands.create(input, viewer);
     }
 
     /**
@@ -164,56 +104,13 @@ public class TodoService {
      * @throws TodoConflictException 请求键重复但内容不一致
      */
     public Todo createFromBusiness(Source source, Write input) {
-        if (source == null || !validModule(source.module()) || WORKFLOW.equals(source.module())
-                || invalidText(source.type(), 64) || invalidText(source.id(), 128)) {
-            throw BadRequestException.localized(INVALID_SOURCE);
-        }
-        Write request = normalize(input, null);
-        requireKey(request.requestKey());
-        var registration = businessSources.stream().filter(item -> item.module().equals(source.module()))
-                .findFirst().orElseThrow(() -> BadRequestException.localized(INVALID_SOURCE));
-        if (!registration.mayCreate(source, request.assigneeUserId())) {
-            throw BadRequestException.localized(INVALID_SOURCE);
-        }
-        String scope = "MODULE:" + source.module();
-        String hash = hash(request, source);
-        var prior = repository.byRequest(scope, request.requestKey());
-        if (prior.isPresent()) {
-            return replay(prior.get(), hash);
-        }
-        String ownerName = source.ownerId() == null ? null : requireUser(source.ownerId()).name();
-        try (var actor = AuditSystemContext.open("业务模块 " + source.module())) {
-            Todo todo = createOnce(request, new TodoRepository.Creation(Origin.BUSINESS, source.ownerId(), ownerName,
-                    source, scope, hash, null, Map.of()));
-            log.info("业务模块待办创建成功，模块={}，业务类型={}，业务 ID={}，待办 ID={}", source.module(), source.type(),
-                    source.id(), todo.id());
-            return todo;
-        }
-    }
-
-    private Todo createOnce(Write request, TodoRepository.Creation creation) {
-        var prior = repository.byRequest(creation.scope(), request.requestKey());
-        if (prior.isPresent()) {
-            return replay(prior.get(), creation.hash());
-        }
-        boolean joining = TransactionSynchronizationManager.isActualTransactionActive();
-        try {
-            return (AuditParticipants.active() ? mutations.createInAggregate(request, creation)
-                    : mutations.create(request, creation)).after();
-        } catch (DuplicateKeyException duplicate) {
-            if (joining) {
-                throw new TodoConflictException("error.todo.request-key");
-            }
-            return repository.byRequest(creation.scope(), request.requestKey())
-                    .map(row -> replay(row, creation.hash())).orElseThrow(() -> duplicate);
-        }
+        return businessTodoCommands.createFromBusiness(source, input);
     }
 
     /**
      * 周期规则期次，以规则、修订号和基准日作为幂等标识。
      */
     public record SeriesOccurrence(long seriesId, int revision, LocalDate anchor, LocalDate occurrence) {
-
     }
 
     /**
@@ -223,19 +120,7 @@ public class TodoService {
     @Transactional(propagation = Propagation.MANDATORY)
     public Todo createSeriesOccurrence(SeriesOccurrence period, int ownerId, String ownerName,
                                        Write input, Dates dates) {
-        var prior = repository.occurrence(period.seriesId(), period.revision(), period.anchor());
-        if (prior.isPresent()) {
-            return prior.get();
-        }
-        Write request = normalize(withKey(input, null), null);
-        Long market = request.marketCode() == null ? null : repository.marketId(request.marketCode());
-        var creation = new TodoRepository.Creation(Origin.SERIES, ownerId, ownerName, null,
-                null, null, new TodoRepository.Period(period.seriesId(), period.revision(), period.anchor(),
-                period.occurrence()), Map.of());
-        Todo todo = mutations.insert(request, creation, new TodoSchedule.Resolved(dates, market), true);
-        log.info("周期待办实例生成，规则 ID={}，修订号={}，锚点={}，待办 ID={}", period.seriesId(), period.revision(),
-                period.anchor(), todo.id());
-        return todo;
+        return aggregateTodoCommands.createSeriesOccurrence(period, ownerId, ownerName, input, dates);
     }
 
     /**
@@ -248,19 +133,7 @@ public class TodoService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public Todo createFlowNode(long flowId, String activationKey, Integer ownerId, String ownerName, Write input) {
-        requireKey(activationKey);
-        Write request = normalize(withKey(input, activationKey), null);
-        var source = new Source(WORKFLOW, PROCESS_INSTANCE, Long.toString(flowId), ownerId);
-        String hash = hash(request, source);
-        var prior = repository.byRequest(WORKFLOW_SCOPE, activationKey);
-        if (prior.isPresent()) {
-            return replay(prior.get(), hash);
-        }
-        var creation = new TodoRepository.Creation(Origin.FLOW, ownerId, ownerName, source, WORKFLOW_SCOPE, hash,
-                null, Map.of());
-        Todo todo = mutations.insert(request, creation, schedule.resolve(request), true);
-        log.info("流程节点待办创建，流程实例 ID={}，激活标识={}，待办 ID={}", flowId, activationKey, todo.id());
-        return todo;
+        return aggregateTodoCommands.createFlowNode(flowId, activationKey, ownerId, ownerName, input);
     }
 
     /**
@@ -273,21 +146,7 @@ public class TodoService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public Todo closeFlowNode(long flowId, String activationKey, long todoId, Status target, int actor, String reason) {
-        if (target == null || !target.closed()) {
-            throw BadRequestException.localized(INVALID_REQUEST);
-        }
-        var before = lockFlow(flowId, activationKey, todoId);
-        if (before.status() == target) {
-            return before;
-        }
-        if (before.status().closed()) {
-            throw new TodoConflictException("error.todo.status");
-        }
-        boolean cancelled = target == Status.CANCELLED;
-        repository.transition(before, target, actor, cancelled ? "FLOW_CANCEL" : null,
-                cancelled ? TodoMutations.reason(reason) : null, schedule.now());
-        log.info("流程节点待办关闭，流程实例 ID={}，待办 ID={}，目标状态={}", flowId, todoId, target);
-        return mutations.get(todoId);
+        return aggregateTodoCommands.closeFlowNode(flowId, activationKey, todoId, target, actor, reason);
     }
 
     /**
@@ -295,7 +154,7 @@ public class TodoService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public Todo readFlowNode(long flowId, String activationKey, long todoId) {
-        return lockFlow(flowId, activationKey, todoId);
+        return aggregateTodoCommands.readFlowNode(flowId, activationKey, todoId);
     }
 
     /**
@@ -306,73 +165,29 @@ public class TodoService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public Todo assignFlowNode(long flowId, String activationKey, long todoId, int assigneeId) {
-        var before = lockFlow(flowId, activationKey, todoId);
-        if (before.status().closed()) {
-            throw new TodoConflictException("error.todo.status");
-        }
-        var person = requireActiveUser(assigneeId);
-        if (before.assigneeUserId() != person.id()) {
-            repository.assign(before, person, schedule.now());
-            log.info("流程节点待办负责人同步，待办 ID={}，新负责人 ID={}", todoId, person.id());
-        }
-        return mutations.get(todoId);
+        return aggregateTodoCommands.assignFlowNode(flowId, activationKey, todoId, assigneeId);
     }
 
     /**
      * 校验负责人仍为有效账号并取得姓名快照。
      */
     public Person requireActiveUser(int id) {
-        return mutations.activeUser(id);
+        return todoQueries.requireActiveUser(id);
     }
 
     /**
      * 取得已存在账号的姓名快照。
      */
     public Person requireUser(int id) {
-        return repository.person(id, false, false).orElseThrow(TodoNotFoundException::new);
+        return todoQueries.requireUser(id);
     }
 
     List<Person> assignees() {
-        return repository.people();
+        return todoQueries.assignees();
     }
 
     Todo withCurrentViewer(Todo todo, int viewer) {
-        return decorate(List.of(todo), viewer).getFirst();
-    }
-
-    private Todo lockFlow(long flowId, String activationKey, long todoId) {
-        var row = repository.lock(todoId).orElseThrow(TodoNotFoundException::new);
-        if (row.origin() != Origin.FLOW || !WORKFLOW.equals(row.sourceModule())
-                || !PROCESS_INSTANCE.equals(row.businessType()) || !Long.toString(flowId).equals(row.businessId())
-                || !Objects.equals(activationKey, row.requestKey())) {
-            throw new TodoNotFoundException();
-        }
-        return row;
-    }
-
-    private List<Todo> decorate(List<Todo> todos, int viewer) {
-        var tags = personal.values(viewer, todos.stream().map(Todo::id).toList());
-        return todos.stream().map(todo -> decorate(todo, tags.getOrDefault(todo.id(), Map.of()), viewer, false))
-                .toList();
-    }
-
-    private Todo decorate(Todo todo, Map<Integer, String> tags, int viewer, boolean includeLink) {
-        var registration = businessSources.stream().filter(item -> item.module().equals(todo.sourceModule()))
-                .findFirst().orElse(null);
-        String label = registration == null ? todo.sourceModule() : registration.displayName();
-        String url = null;
-        if (includeLink && isRoleWorkflow(todo)) {
-            url = "/workbench/workflow-task/" + todo.businessId() + "?mode=task&todo=" + todo.id();
-        }
-        if (includeLink && registration != null) {
-            var source = new Source(todo.sourceModule(), todo.businessType(), todo.businessId(), todo.ownerUserId());
-            String path = registration.openPath(source, viewer);
-            if (path != null && path.startsWith("/") && !path.startsWith("//") && path.indexOf('\\') < 0
-                    && path.codePoints().noneMatch(Character::isISOControl)) {
-                url = path;
-            }
-        }
-        return todo.forViewer(tags, allowed(todo, viewer), label, url);
+        return todoQueries.withCurrentViewer(todo, viewer);
     }
 
     static void requireVisible(Todo todo, int viewer) {
@@ -381,7 +196,7 @@ public class TodoService {
         }
     }
 
-    private static boolean isRoleWorkflow(Todo todo) {
+    static boolean isRoleWorkflow(Todo todo) {
         return todo.origin() == Origin.FLOW && todo.requestKey() != null && todo.requestKey().startsWith("v2:");
     }
 
@@ -423,32 +238,11 @@ public class TodoService {
         return existing.todo();
     }
 
-    private String hash(Write request, Source source) {
-        return hash(request, source, Map.of());
-    }
-
-    private String hash(Write request, Source source, Map<Integer, String> tags) {
-        return DigestUtil.sha256Hex(json.writeValueAsString(new Identity(content(request), source, tags)));
-    }
-
-    // 省略空标记，保持原有无标记请求的幂等摘要。
-    private record Identity(Write content, Source source,
-                            @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<Integer, String> personalDimensions) {
-
-    }
-
     static Write content(Write request) {
         return new Write(null, request.title(), request.description(), request.assigneeUserId(), request.priority(),
                 request.scheduleMode(), request.startDate(), request.endDate(), request.dueDate(), request.marketCode(),
                 request.tradeBaseDate(), request.startTradeOffset(), request.endTradeOffset(), request.dueTradeOffset(),
                 request.dimensions(), null, null);
-    }
-
-    private static Write withKey(Write request, String key) {
-        return new Write(key, request.title(), request.description(), request.assigneeUserId(), request.priority(),
-                request.scheduleMode(), request.startDate(), request.endDate(), request.dueDate(), request.marketCode(),
-                request.tradeBaseDate(), request.startTradeOffset(), request.endTradeOffset(), request.dueTradeOffset(),
-                request.dimensions(), request.preview(), request.version());
     }
 
     static Write normalize(Write input, Integer fallbackAssignee) {
@@ -490,17 +284,13 @@ public class TodoService {
         return dimensions;
     }
 
-    private static void requireKey(String key) {
+    static void requireKey(String key) {
         if (key == null || !key.matches("[!-~]{1,128}")) {
             throw BadRequestException.localized("error.todo.request-key-required");
         }
     }
 
-    private static boolean validModule(String module) {
-        return module != null && module.matches("[a-z][a-z0-9._-]{0,63}");
-    }
-
-    private static boolean invalidText(String value, int limit) {
+    static boolean invalidText(String value, int limit) {
         return value == null || value.isBlank() || value.strip().length() > limit;
     }
 }

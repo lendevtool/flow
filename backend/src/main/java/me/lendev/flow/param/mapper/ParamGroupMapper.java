@@ -15,6 +15,38 @@ import org.apache.ibatis.annotations.Update;
 public interface ParamGroupMapper extends BaseMapper<ParamGroup> {
 
     /**
+     * 同一次写入推进本行编辑版本和选项缓存版本，允许清除备注和字段配置。
+     */
+    @Update("""
+        UPDATE sys_param_group
+        SET name = #{name},
+            nameEn = #{nameEn},
+            enable = #{enable},
+            sort = #{sort},
+            remark = #{remark},
+            fieldConfig = #{fieldConfig,typeHandler=me.lendev.flow.param.support.ParamJsonTypeHandler},
+            updatedBy = #{updatedBy},
+            updatedAt = #{updatedAt},
+            version = version + 1,
+            editRevision = editRevision + 1
+        WHERE id = #{id}
+            AND editRevision = #{editRevision}
+        """)
+    int edit(ParamGroup row);
+
+    /**
+     * 明细变化仅使缓存失效，不能推进或覆盖分类自身的编辑版本。
+     */
+    @Update("""
+        UPDATE sys_param_group
+        SET version = version + 1,
+            updatedBy = #{updatedBy},
+            updatedAt = #{updatedAt}
+        WHERE id = #{id}
+        """)
+    int touch(ParamGroup group);
+
+    /**
      * 批量更新已锁定分类的序号和更新人信息。
      */
     @Update("<script>UPDATE sys_param_group " + ParamSortSql.SET_ORDER)

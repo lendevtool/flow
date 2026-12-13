@@ -21,7 +21,7 @@
       </n-alert>
       <n-alert v-if="listFailed" type="error" class="mb-12 shrink-0">
         {{ t('加载失败') }}
-        <NButton text @click="table?.handleSearch(true)">
+        <NButton text @click="table?.retry()">
           {{ t('重试') }}
         </NButton>
       </n-alert>
@@ -29,6 +29,8 @@
       <MeCrud
         ref="table"
         v-model:query-items="queryItems"
+        list-code="InstitutionView"
+        failure-mode="external"
         class="min-h-0 flex-1"
         :page-size="20"
         :scroll-x="scrollWidth"
@@ -332,7 +334,7 @@ function submitted(change: InstitutionChange) {
 }
 
 function refresh(keepPage: boolean) {
-  void table.value?.handleSearch(keepPage)
+  void table.value?.refresh(keepPage)
   if (selectedId.value !== null)
     detailsRefresh.value++
 }

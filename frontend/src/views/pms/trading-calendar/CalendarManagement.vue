@@ -136,6 +136,9 @@
       </n-alert>
       <template v-if="result">
         <n-alert :type="result.errors.length ? 'warning' : 'info'" :title="t('预览结果')" aria-live="polite">
+          <p class="mb-6 break-all">
+            {{ previewScope }}
+          </p>
           {{ t('新增 {0} 条 · 修改 {1} 条 · 不变 {2} 条', result.added, result.changed, result.unchanged) }}
         </n-alert>
         <ul v-if="result.errors.length" class="validation-errors">
@@ -285,6 +288,26 @@ const payload = computed<Operation | null>(() => {
         },
       }
     : null
+})
+
+const previewScope = computed(() => {
+  if (props.kind === 'import') {
+    return [
+      importMode.value === 'MULTI'
+        ? t('多市场')
+        : importMarket.value,
+      file.value?.name,
+    ].join(' · ')
+  }
+  const dates = props.kind === 'initialize'
+    ? props.year
+    : dateMode.value === 'RANGE'
+      ? range.value?.join(' – ')
+      : pickedDates.value.join('、')
+  return [
+    targetCodes.value.join('、'),
+    dates,
+  ].join(' · ')
 })
 
 watch(payload, (operation, previous, onCleanup) => {

@@ -348,15 +348,15 @@ async function onLoginSuccess(data = {}) {
   }
   $message.loading(t('登录中...'), { key: 'login' })
   try {
-    $message.success(t('登录成功'), { key: 'login' })
     const { redirect, ...query } = route.query
     const path = internalNavigationPath(redirect)
-    if (path) {
-      await router.push({ path, query })
-    }
-    else {
-      await router.push('/')
-    }
+    const failure = await router.push(path
+      ? { path, query, hash: route.hash }
+      : '/')
+    if (failure || !authStore.accessToken)
+      $message.destroy('login')
+    else
+      $message.success(t('登录成功'), { key: 'login' })
   }
   catch {
     $message.destroy('login')

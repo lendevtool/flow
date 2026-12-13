@@ -1,48 +1,6 @@
--- Rebuild development tables in dependency order. Never run on a production database.
-DROP TABLE IF EXISTS wf_notification_recipient;
-DROP TABLE IF EXISTS wf_notification_delivery;
-DROP TABLE IF EXISTS wf_definition_notification_ref;
-DROP TABLE IF EXISTS sys_in_app_message;
-DROP TABLE IF EXISTS sys_notification_scene_group;
-DROP TABLE IF EXISTS sys_notification_scene;
-DROP TABLE IF EXISTS sys_notification_group_department;
-DROP TABLE IF EXISTS sys_notification_group_user;
-DROP TABLE IF EXISTS sys_notification_group;
-DROP TABLE IF EXISTS `wf_business_delivery`;
-DROP TABLE IF EXISTS `wf_flow_event`;
-DROP TABLE IF EXISTS `wf_attachment_upload`;
-DROP TABLE IF EXISTS `wf_node_reuse`;
-DROP TABLE IF EXISTS `wf_node_task`;
-DROP TABLE IF EXISTS `wf_node_instance`;
-DROP TABLE IF EXISTS `wf_user_delegation`;
-DROP TABLE IF EXISTS `wf_role_handler`;
-DROP TABLE IF EXISTS biz_doc_generation;
-ALTER TABLE IF EXISTS biz_doc_template DROP CONSTRAINT IF EXISTS fk_docgen_template_current;
-DROP TABLE IF EXISTS biz_doc_template_version;
-DROP TABLE IF EXISTS biz_doc_template;
-ALTER TABLE IF EXISTS `doc_document`
-DROP
-CONSTRAINT IF EXISTS `fk_doc_pinned_version`;
-DROP TABLE IF EXISTS `doc_document_version`;
-DROP TABLE IF EXISTS `doc_document`;
-DROP TABLE IF EXISTS `wb_todo_personal_value`;
-DROP TABLE IF EXISTS `wb_todo_personal_dimension`;
-DROP TABLE IF EXISTS `wb_todo_business_link`;
-DROP TABLE IF EXISTS `wb_todo_business_context`;
-DROP TABLE IF EXISTS `wb_todo`;
-DROP TABLE IF EXISTS `wb_todo_series`;
-DROP TABLE IF EXISTS `biz_institution_change`;
-DROP TABLE IF EXISTS `biz_institution`;
-DROP TABLE IF EXISTS `wf_instance`;
-DROP TABLE IF EXISTS `wf_definition`;
-DROP TABLE IF EXISTS `sys_trading_calendar_day`;
-DROP TABLE IF EXISTS `sys_field_definition`;
-DROP TABLE IF EXISTS `sys_param_item`;
-DROP TABLE IF EXISTS `sys_param_group`;
-DROP TABLE IF EXISTS `user_roles_role`;
-DROP TABLE IF EXISTS `role_permissions_permission`;
-DROP TABLE IF EXISTS `profile`;
-DROP TABLE IF EXISTS `permission`;
+-- 仅用于空库首次部署。已有数据库请按版本执行增量迁移。
+-- H2 连接参数使用 MODE=MySQL 和 DATABASE_TO_LOWER=TRUE。
+
 CREATE TABLE `permission`
 (
     `id`          int(11)      NOT NULL AUTO_INCREMENT,
@@ -62,7 +20,8 @@ CREATE TABLE `permission`
     `show`        tinyint(4)   NOT NULL DEFAULT 1 COMMENT '是否展示在页面菜单',
     `enable`      tinyint(4)   NOT NULL DEFAULT 1,
     `order`       int(11)      NULL     DEFAULT NULL,
-    PRIMARY KEY (`id`)
+    PRIMARY KEY (`id`),
+    CONSTRAINT fk_permission_parent FOREIGN KEY (`parentId`) REFERENCES `permission` (`id`) ON DELETE RESTRICT
 );
 
 -- ----------------------------
@@ -70,11 +29,11 @@ CREATE TABLE `permission`
 -- ----------------------------
 INSERT INTO `permission` (`id`, `name`, `code`, `type`, `parentId`, `path`, `redirect`, `icon`, `component`, `layout`,
                           `keepAlive`, `method`, `description`, `show`, `enable`, `order`)
-VALUES (1, '资源管理', 'Resource_Mgt', 'MENU', 2, '/pms/resource', NULL, 'i-fe:list',
-        '/src/views/pms/resource/index.vue', NULL, NULL, NULL, NULL, 1, 1, 1);
+VALUES (2, '系统管理', 'SysMgt', 'MENU', NULL, NULL, NULL, 'i-fe:grid', NULL, NULL, NULL, NULL, NULL, 1, 1, 2);
 INSERT INTO `permission` (`id`, `name`, `code`, `type`, `parentId`, `path`, `redirect`, `icon`, `component`, `layout`,
                           `keepAlive`, `method`, `description`, `show`, `enable`, `order`)
-VALUES (2, '系统管理', 'SysMgt', 'MENU', NULL, NULL, NULL, 'i-fe:grid', NULL, NULL, NULL, NULL, NULL, 1, 1, 2);
+VALUES (1, '资源管理', 'Resource_Mgt', 'MENU', 2, '/pms/resource', NULL, 'i-fe:list',
+        '/src/views/pms/resource/index.vue', NULL, NULL, NULL, NULL, 1, 1, 1);
 INSERT INTO `permission` (`id`, `name`, `code`, `type`, `parentId`, `path`, `redirect`, `icon`, `component`, `layout`,
                           `keepAlive`, `method`, `description`, `show`, `enable`, `order`)
 VALUES (3, '角色管理', 'RoleMgt', 'MENU', 2, '/pms/role', NULL, 'i-fe:user-check', '/src/views/pms/role/index.vue',
@@ -86,21 +45,21 @@ VALUES (4, '用户管理', 'UserMgt', 'MENU', 2, '/pms/user', NULL, 'i-fe:user',
 INSERT INTO `permission` (`id`, `name`, `code`, `type`, `parentId`, `path`, `redirect`, `icon`, `component`, `layout`,
                           `keepAlive`, `method`, `description`, `show`, `enable`, `order`)
 VALUES (5, '分配用户', 'RoleUser', 'MENU', 3, '/pms/role/user/:roleId', NULL, 'i-fe:user-plus',
-        '/src/views/pms/role/role-user.vue', NULL, NULL, NULL, NULL, 0, 1, 1);
+        '/src/views/pms/role/role-user.vue', 'full', NULL, NULL, NULL, 0, 1, 1);
 INSERT INTO `permission` (`id`, `name`, `code`, `type`, `parentId`, `path`, `redirect`, `icon`, `component`, `layout`,
                           `keepAlive`, `method`, `description`, `show`, `enable`, `order`)
 VALUES (6, '业务示例', 'Demo', 'MENU', NULL, NULL, NULL, 'i-fe:grid', NULL, NULL, NULL, NULL, NULL, 1, 1, 1);
 INSERT INTO `permission` (`id`, `name`, `code`, `type`, `parentId`, `path`, `redirect`, `icon`, `component`, `layout`,
                           `keepAlive`, `method`, `description`, `show`, `enable`, `order`)
 VALUES (7, '图片上传', 'ImgUpload', 'MENU', 6, '/demo/upload', NULL, 'i-fe:image', '/src/views/demo/upload/index.vue',
-        NULL, 1, NULL, NULL, 1, 1, 2);
+        '', 1, NULL, NULL, 1, 1, 2);
 INSERT INTO `permission` (`id`, `name`, `code`, `type`, `parentId`, `path`, `redirect`, `icon`, `component`, `layout`,
                           `keepAlive`, `method`, `description`, `show`, `enable`, `order`)
 VALUES (8, '个人资料', 'UserProfile', 'MENU', NULL, '/profile', NULL, 'i-fe:user', '/src/views/profile/index.vue', NULL,
         NULL, NULL, NULL, 0, 1, 99);
 INSERT INTO `permission` (`id`, `name`, `code`, `type`, `parentId`, `path`, `redirect`, `icon`, `component`, `layout`,
                           `keepAlive`, `method`, `description`, `show`, `enable`, `order`)
-VALUES (9, '基础功能', 'Base', 'MENU', NULL, '/base', NULL, 'i-fe:grid', NULL, NULL, NULL, NULL, NULL, 1, 1, 0);
+VALUES (9, '基础功能', 'Base', 'MENU', NULL, '', NULL, 'i-fe:grid', NULL, '', NULL, NULL, NULL, 1, 1, 0);
 INSERT INTO `permission` (`id`, `name`, `code`, `type`, `parentId`, `path`, `redirect`, `icon`, `component`, `layout`,
                           `keepAlive`, `method`, `description`, `show`, `enable`, `order`)
 VALUES (10, '基础组件', 'BaseComponents', 'MENU', 9, '/base/components', NULL, 'i-me:awesome',
@@ -118,44 +77,19 @@ INSERT INTO `permission` (`id`, `name`, `code`, `type`, `parentId`, `path`, `red
 VALUES (13, '创建新用户', 'AddUser', 'BUTTON', 4, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 1, 1, 1);
 INSERT INTO `permission` (`id`, `name`, `code`, `type`, `parentId`, `path`, `redirect`, `icon`, `component`, `layout`,
                           `keepAlive`, `method`, `description`, `show`, `enable`, `order`)
-VALUES (14, '图标 Icon', 'Icon', 'MENU', 9, '/base/icon', NULL, 'i-fe:feather', '/src/views/base/unocss-icon.vue',
-        NULL, NULL, NULL, NULL, 1, 1, 0);
+VALUES (14, '图标 Icon', 'Icon', 'MENU', 9, '/base/icon', NULL, 'i-fe:feather', '/src/views/base/unocss-icon.vue', '',
+        NULL, NULL, NULL, 1, 1, 0);
 INSERT INTO `permission` (`id`, `name`, `code`, `type`, `parentId`, `path`, `redirect`, `icon`, `component`, `layout`,
                           `keepAlive`, `method`, `description`, `show`, `enable`, `order`)
 VALUES (15, 'MeModal', 'TestModal', 'MENU', 9, '/testModal', NULL, 'i-me:dialog', '/src/views/base/test-modal.vue',
         NULL, NULL, NULL, NULL, 1, 1, 5);
-
--- ----------------------------
--- Table structure for profile
--- ----------------------------
-DROP TABLE IF EXISTS `profile`;
-CREATE TABLE `profile`
-(
-    `id`                   int(11)      NOT NULL AUTO_INCREMENT,
-    `gender`               int(11)      NULL     DEFAULT NULL,
-    `avatar`               varchar(255) NOT NULL DEFAULT '',
-    `address`              varchar(255) NULL     DEFAULT NULL,
-    `email`                varchar(255) NULL     DEFAULT NULL,
-    `userId`               int(11)      NOT NULL UNIQUE,
-    `nickName`             varchar(10) NULL     DEFAULT NULL,
-    `colorMode`            varchar(8)   NOT NULL DEFAULT 'auto',
-    `primaryColor`         varchar(64)  NOT NULL DEFAULT '#316C72',
-    `language`             varchar(8)   NOT NULL DEFAULT 'zh-CN',
-    `layout`               varchar(8)   NOT NULL DEFAULT 'normal',
-    `tableSize`            varchar(8)   NOT NULL DEFAULT 'medium',
-    `layoutSettingVisible` boolean      NOT NULL DEFAULT TRUE,
-    PRIMARY KEY (`id`)
-);
-
--- ----------------------------
--- Records of profile
--- ----------------------------
-
+INSERT INTO `permission` (`id`, `name`, `code`, `type`, `parentId`, `path`, `redirect`, `icon`, `component`, `layout`,
+                          `keepAlive`, `method`, `description`, `show`, `enable`, `order`)
+VALUES (16, '超管专属', 'SuperAdmin', 'BUTTON', 4, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 1, 1, 1);
 
 -- ----------------------------
 -- Table structure for role
 -- ----------------------------
-DROP TABLE IF EXISTS `role`;
 CREATE TABLE `role`
 (
     `id`     int(11)      NOT NULL AUTO_INCREMENT,
@@ -179,13 +113,14 @@ VALUES (2, 'ROLE_QA', '质检员', 1);
 -- ----------------------------
 -- Table structure for role_permissions_permission
 -- ----------------------------
-DROP TABLE IF EXISTS `role_permissions_permission`;
 CREATE TABLE `role_permissions_permission`
 (
     `roleId`       int(11) NOT NULL,
     `permissionId` int(11) NOT NULL,
     PRIMARY KEY (`roleId`, `permissionId`),
-    CONSTRAINT unique_roleId_permissionId unique (`roleId`, `permissionId`)
+    CONSTRAINT unique_roleId_permissionId unique (`roleId`, `permissionId`),
+    CONSTRAINT fk_role_permission_role FOREIGN KEY (`roleId`) REFERENCES `role` (`id`) ON DELETE CASCADE,
+    CONSTRAINT fk_role_permission_permission FOREIGN KEY (`permissionId`) REFERENCES `permission` (`id`) ON DELETE CASCADE
 );
 
 -- ----------------------------
@@ -217,11 +152,6 @@ VALUES (2, 15);
 -- ----------------------------
 -- Table structure for user
 -- ----------------------------
-DROP TABLE IF EXISTS sys_user_mfa;
-DROP TABLE IF EXISTS sys_department_member CASCADE;
-DROP TABLE IF EXISTS sys_department CASCADE;
-DROP TABLE IF EXISTS sys_department_write_lock;
-DROP TABLE IF EXISTS `user`;
 CREATE TABLE `user`
 (
     `id`                         int(11)      NOT NULL AUTO_INCREMENT,
@@ -238,91 +168,78 @@ CREATE TABLE `user`
     `enable`                     tinyint(4)   NOT NULL DEFAULT 1,
     `createTime`                 datetime(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     `updateTime`                 datetime(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    `departmentId`               BIGINT NULL COMMENT '主部门 ID，未分配时为空',
+    `departmentVersion`          BIGINT       NOT NULL DEFAULT 0 COMMENT '用户部门成员关系版本',
     CONSTRAINT uk_user_domain_account UNIQUE (`domainAccount`),
     PRIMARY KEY (`id`)
 );
 
 -- ----------------------------
--- Records of user
+-- Table structure for profile
 -- ----------------------------
-
+CREATE TABLE `profile`
+(
+    `id`                   int(11)      NOT NULL AUTO_INCREMENT,
+    `gender`               int(11)      NULL     DEFAULT NULL,
+    `avatar`               varchar(255) NOT NULL DEFAULT '',
+    `address`              varchar(255) NULL     DEFAULT NULL,
+    `email`                varchar(255) NULL     DEFAULT NULL,
+    `userId`               int(11)      NOT NULL UNIQUE,
+    `nickName`             varchar(10) NULL     DEFAULT NULL,
+    `colorMode`            varchar(8)   NOT NULL DEFAULT 'auto',
+    `primaryColor`         varchar(64)  NOT NULL DEFAULT '#316C72',
+    `language`             varchar(8)   NOT NULL DEFAULT 'zh-CN',
+    `layout`               varchar(8)   NOT NULL DEFAULT 'normal',
+    `tableSize`            varchar(8)   NOT NULL DEFAULT 'medium',
+    `layoutSettingVisible` boolean      NOT NULL DEFAULT TRUE,
+    PRIMARY KEY (`id`),
+    CONSTRAINT fk_profile_user FOREIGN KEY (`userId`) REFERENCES `user` (`id`) ON DELETE CASCADE
+);
 
 -- ----------------------------
 -- Table structure for user_roles_role
 -- ----------------------------
-DROP TABLE IF EXISTS `user_roles_role`;
 CREATE TABLE `user_roles_role`
 (
     `userId` int(11) NOT NULL,
     `roleId` int(11) NOT NULL,
     PRIMARY KEY (`userId`, `roleId`),
-    CONSTRAINT unique_userId_roleId unique (`userId`, `roleId`)
+    CONSTRAINT unique_userId_roleId unique (`userId`, `roleId`),
+    CONSTRAINT fk_user_role_user FOREIGN KEY (`userId`) REFERENCES `user` (`id`) ON DELETE CASCADE,
+    CONSTRAINT fk_user_role_role FOREIGN KEY (`roleId`) REFERENCES `role` (`id`) ON DELETE CASCADE
 );
 
--- ----------------------------
--- Records of user_roles_role
--- ----------------------------
-
--- Protect against concurrent deletion as well as invalid service inputs.
-ALTER TABLE `permission`
-    ADD CONSTRAINT fk_permission_parent FOREIGN KEY (`parentId`) REFERENCES `permission` (`id`) ON DELETE RESTRICT;
-ALTER TABLE `profile`
-    ADD CONSTRAINT fk_profile_user FOREIGN KEY (`userId`) REFERENCES `user` (`id`) ON DELETE CASCADE;
-ALTER TABLE `user_roles_role`
-    ADD CONSTRAINT fk_user_role_user FOREIGN KEY (`userId`) REFERENCES `user` (`id`) ON DELETE CASCADE;
-ALTER TABLE `user_roles_role`
-    ADD CONSTRAINT fk_user_role_role FOREIGN KEY (`roleId`) REFERENCES `role` (`id`) ON DELETE CASCADE;
-ALTER TABLE `role_permissions_permission`
-    ADD CONSTRAINT fk_role_permission_role FOREIGN KEY (`roleId`) REFERENCES `role` (`id`) ON DELETE CASCADE;
-ALTER TABLE `role_permissions_permission`
-    ADD CONSTRAINT fk_role_permission_permission FOREIGN KEY (`permissionId`) REFERENCES `permission` (`id`) ON DELETE CASCADE;
-
-CREATE TABLE IF NOT EXISTS `sys_param_group`
+CREATE TABLE `sys_param_group`
 (
     `version`
-    BIGINT
-    NOT
-    NULL
-    DEFAULT
-    0
-    COMMENT
+                   BIGINT
+                                NOT
+                                    NULL
+                                         DEFAULT
+                                             0 COMMENT
     '事务内缓存版本',
     `id`
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                   BIGINT
+                                NOT
+                                    NULL
+        AUTO_INCREMENT,
     `code`
-    VARCHAR
-(
-    64
-) NOT NULL COMMENT '参数分类编码',
-    `name` VARCHAR
-(
-    100
-) NOT NULL COMMENT '参数分类名称',
-    `nameEn` varchar
-(
-    100
-) NULL DEFAULT NULL,
-    `enable` TINYINT NOT NULL DEFAULT 1,
-    `sort` INT NOT NULL DEFAULT 0,
-    `remark` VARCHAR
-(
-    500
-) DEFAULT NULL,
-    `fieldConfig` CLOB DEFAULT NULL COMMENT '固定列配置及扩展字段定义',
-    `createdBy` BIGINT DEFAULT NULL COMMENT '创建人用户ID',
-    `createdAt` DATETIME
-(
+                   VARCHAR(64)  NOT NULL COMMENT '参数分类编码',
+    `name`         VARCHAR(100) NOT NULL COMMENT '参数分类名称',
+    `nameEn`       varchar(100) NULL DEFAULT NULL,
+    `enable`       TINYINT      NOT NULL DEFAULT 1,
+    `sort`         INT          NOT NULL DEFAULT 0,
+    `remark`       VARCHAR(500)          DEFAULT NULL,
+    `fieldConfig`  CLOB                  DEFAULT NULL COMMENT '固定列配置及扩展字段定义',
+    `createdBy`    BIGINT                DEFAULT NULL COMMENT '创建人用户ID',
+    `createdAt`    DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
     3
 ),
-    `updatedBy` BIGINT DEFAULT NULL COMMENT '更新人用户ID',
-    `updatedAt` DATETIME
-(
+    `updatedBy`    BIGINT                DEFAULT NULL COMMENT '更新人用户ID',
+    `updatedAt`    DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
@@ -331,94 +248,54 @@ CREATE TABLE IF NOT EXISTS `sys_param_group`
 (
     3
 ),
+    `editRevision` BIGINT       NOT NULL DEFAULT 0 COMMENT '参数分类编辑版本',
     PRIMARY KEY
-(
-    `id`
-),
+        (
+         `id`
+            ),
     UNIQUE KEY `uk_param_group_code`
-(
-    `code`
-)
-    );
+        (
+        `code`
+        )
+);
 
-CREATE TABLE IF NOT EXISTS `sys_param_item`
+CREATE TABLE `sys_param_item`
 (
     `id`
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                   BIGINT
+                                NOT
+                                    NULL
+        AUTO_INCREMENT,
     `groupId`
-    BIGINT
-    NOT
-    NULL,
+                   BIGINT
+                                NOT
+                                    NULL,
     `code`
-    VARCHAR
-(
-    64
-) NOT NULL COMMENT '分类内唯一编码',
-    `name` VARCHAR
-(
-    100
-) NOT NULL,
-    `nameEn` varchar
-(
-    100
-) NULL DEFAULT NULL,
-    `value1` VARCHAR
-(
-    512
-) DEFAULT NULL,
-    `value2` VARCHAR
-(
-    512
-) DEFAULT NULL,
-    `value3` VARCHAR
-(
-    512
-) DEFAULT NULL,
-    `value4` VARCHAR
-(
-    512
-) DEFAULT NULL,
-    `value5` VARCHAR
-(
-    512
-) DEFAULT NULL,
-    `value6` VARCHAR
-(
-    512
-) DEFAULT NULL,
-    `value7` VARCHAR
-(
-    512
-) DEFAULT NULL,
-    `value8` VARCHAR
-(
-    512
-) DEFAULT NULL,
-    `value9` VARCHAR
-(
-    512
-) DEFAULT NULL,
-    `extra` CLOB DEFAULT NULL COMMENT '扩展属性',
-    `enable` TINYINT NOT NULL DEFAULT 1,
-    `sort` INT NOT NULL DEFAULT 0,
-    `remark` VARCHAR
-(
-    500
-) DEFAULT NULL,
-    `createdBy` BIGINT DEFAULT NULL COMMENT '创建人用户ID',
-    `createdAt` DATETIME
-(
+                   VARCHAR(64)  NOT NULL COMMENT '分类内唯一编码',
+    `name`         VARCHAR(100) NOT NULL,
+    `nameEn`       varchar(100) NULL DEFAULT NULL,
+    `value1`       VARCHAR(512)          DEFAULT NULL,
+    `value2`       VARCHAR(512)          DEFAULT NULL,
+    `value3`       VARCHAR(512)          DEFAULT NULL,
+    `value4`       VARCHAR(512)          DEFAULT NULL,
+    `value5`       VARCHAR(512)          DEFAULT NULL,
+    `value6`       VARCHAR(512)          DEFAULT NULL,
+    `value7`       VARCHAR(512)          DEFAULT NULL,
+    `value8`       VARCHAR(512)          DEFAULT NULL,
+    `value9`       VARCHAR(512)          DEFAULT NULL,
+    `extra`        CLOB                  DEFAULT NULL COMMENT '扩展属性',
+    `enable`       TINYINT      NOT NULL DEFAULT 1,
+    `sort`         INT          NOT NULL DEFAULT 0,
+    `remark`       VARCHAR(500)          DEFAULT NULL,
+    `createdBy`    BIGINT                DEFAULT NULL COMMENT '创建人用户ID',
+    `createdAt`    DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
     3
 ),
-    `updatedBy` BIGINT DEFAULT NULL COMMENT '更新人用户ID',
-    `updatedAt` DATETIME
-(
+    `updatedBy`    BIGINT                DEFAULT NULL COMMENT '更新人用户ID',
+    `updatedAt`    DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
@@ -427,119 +304,88 @@ CREATE TABLE IF NOT EXISTS `sys_param_item`
 (
     3
 ),
+    `editRevision` BIGINT       NOT NULL DEFAULT 0 COMMENT '参数明细编辑版本',
     PRIMARY KEY
-(
-    `id`
-),
+        (
+         `id`
+            ),
     UNIQUE KEY `uk_param_item_group_code`
-(
-    `groupId`,
-    `code`
-),
-    KEY `idx_param_item_group_enable_sort`
-(
+        (
+        `groupId`,
+        `code`
+        ),
+    KEY            `idx_param_item_group_enable_sort` (
     `groupId`,
     `enable`,
     `sort`,
     `id`
 ),
     CONSTRAINT `fk_param_item_group` FOREIGN KEY
-(
-    `groupId`
-) REFERENCES `sys_param_group`
-(
-    `id`
-) ON DELETE RESTRICT
-    );
+        (
+         `groupId`
+            ) REFERENCES `sys_param_group`
+            (
+             `id`
+                ) ON DELETE RESTRICT
+);
 
-CREATE TABLE IF NOT EXISTS `sys_field_definition`
+CREATE TABLE `sys_field_definition`
 (
     `id`
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                                  BIGINT
+                                               NOT
+                                                   NULL
+        AUTO_INCREMENT,
     `code`
-    VARCHAR
-(
-    64
-) NOT NULL COMMENT '字段编码',
-    `name` VARCHAR
-(
-    100
-) NOT NULL COMMENT '中文名称',
-    `nameEn` VARCHAR
-(
-    100
-) NOT NULL COMMENT '英文名称',
-    `dataType` VARCHAR
-(
-    24
-) NOT NULL,
-    `required` TINYINT NOT NULL DEFAULT 0,
-    `defaultValue` CLOB DEFAULT NULL,
-    `textMinLength` INT DEFAULT NULL,
-    `textMaxLength` INT DEFAULT NULL,
-    `textFormat` VARCHAR
-(
-    32
-) DEFAULT NULL,
-    `textPattern` VARCHAR
-(
-    512
-) DEFAULT NULL,
-    `textCharLimitEnabled` TINYINT NOT NULL DEFAULT 0,
-    `textAllowChinese` TINYINT NOT NULL DEFAULT 0,
-    `textAllowEnglish` TINYINT NOT NULL DEFAULT 0,
-    `textAllowDigits` TINYINT NOT NULL DEFAULT 0,
-    `textAllowSpace` TINYINT NOT NULL DEFAULT 0,
-    `textAllowSeparators` TINYINT NOT NULL DEFAULT 0,
-    `textAllowChinesePunctuation` TINYINT NOT NULL DEFAULT 0,
-    `textAllowEnglishPunctuation` TINYINT NOT NULL DEFAULT 0,
-    `numberPositiveOnly` TINYINT NOT NULL DEFAULT 0,
-    `integerMin` BIGINT DEFAULT NULL,
-    `integerMax` BIGINT DEFAULT NULL,
-    `decimalMin` DECIMAL
-(
-    38,
-    18
-) DEFAULT NULL,
-    `decimalMax` DECIMAL
-(
-    38,
-    18
-) DEFAULT NULL,
-    `decimalPrecision` TINYINT DEFAULT NULL,
-    `decimalScale` TINYINT DEFAULT NULL,
-    `dateMin` DATE DEFAULT NULL,
-    `dateMax` DATE DEFAULT NULL,
-    `dateTimeMin` DATETIME
-(
+                                  VARCHAR(64)  NOT NULL COMMENT '字段编码',
+    `name`                        VARCHAR(100) NOT NULL COMMENT '中文名称',
+    `nameEn`                      VARCHAR(100) NOT NULL COMMENT '英文名称',
+    `dataType`                    VARCHAR(24)  NOT NULL,
+    `required`                    TINYINT      NOT NULL DEFAULT 0,
+    `defaultValue`                CLOB                  DEFAULT NULL,
+    `textMinLength`               INT                   DEFAULT NULL,
+    `textMaxLength`               INT                   DEFAULT NULL,
+    `textFormat`                  VARCHAR(32)           DEFAULT NULL,
+    `textPattern`                 VARCHAR(512)          DEFAULT NULL,
+    `textCharLimitEnabled`        TINYINT      NOT NULL DEFAULT 0,
+    `textAllowChinese`            TINYINT      NOT NULL DEFAULT 0,
+    `textAllowEnglish`            TINYINT      NOT NULL DEFAULT 0,
+    `textAllowDigits`             TINYINT      NOT NULL DEFAULT 0,
+    `textAllowSpace`              TINYINT      NOT NULL DEFAULT 0,
+    `textAllowSeparators`         TINYINT      NOT NULL DEFAULT 0,
+    `textAllowChinesePunctuation` TINYINT      NOT NULL DEFAULT 0,
+    `textAllowEnglishPunctuation` TINYINT      NOT NULL DEFAULT 0,
+    `numberPositiveOnly`          TINYINT      NOT NULL DEFAULT 0,
+    `integerMin`                  BIGINT                DEFAULT NULL,
+    `integerMax`                  BIGINT                DEFAULT NULL,
+    `decimalMin`                  DECIMAL(38,
+                                      18)               DEFAULT NULL,
+    `decimalMax`                  DECIMAL(38,
+                                      18)               DEFAULT NULL,
+    `decimalPrecision`            TINYINT               DEFAULT NULL,
+    `decimalScale`                TINYINT               DEFAULT NULL,
+    `dateMin`                     DATE                  DEFAULT NULL,
+    `dateMax`                     DATE                  DEFAULT NULL,
+    `dateTimeMin`                 DATETIME (
     3
 ) DEFAULT NULL,
-    `dateTimeMax` DATETIME
-(
+    `dateTimeMax`                 DATETIME (
     3
 ) DEFAULT NULL,
-    `paramGroupId` BIGINT DEFAULT NULL,
-    `enumMinItems` INT DEFAULT NULL,
-    `enumMaxItems` INT DEFAULT NULL,
-    `enable` TINYINT NOT NULL DEFAULT 1,
-    `remark` VARCHAR
-(
-    500
-) DEFAULT NULL,
-    `createdBy` BIGINT DEFAULT NULL,
-    `createdAt` DATETIME
-(
+    `paramGroupId`                BIGINT                DEFAULT NULL,
+    `enumMinItems`                INT                   DEFAULT NULL,
+    `enumMaxItems`                INT                   DEFAULT NULL,
+    `enable`                      TINYINT      NOT NULL DEFAULT 1,
+    `remark`                      VARCHAR(500)          DEFAULT NULL,
+    `createdBy`                   BIGINT                DEFAULT NULL,
+    `createdAt`                   DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
     3
 ),
-    `updatedBy` BIGINT DEFAULT NULL,
-    `updatedAt` DATETIME
-(
+    `updatedBy`                   BIGINT                DEFAULT NULL,
+    `updatedAt`                   DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
@@ -548,27 +394,27 @@ CREATE TABLE IF NOT EXISTS `sys_field_definition`
 (
     3
 ),
+    `editRevision`                BIGINT       NOT NULL DEFAULT 0 COMMENT '字段定义编辑版本',
     PRIMARY KEY
-(
-    `id`
-),
+        (
+         `id`
+            ),
     CONSTRAINT `uk_field_definition_code` UNIQUE
-(
-    `code`
-),
-    KEY `idx_field_definition_param_group`
-(
+        (
+         `code`
+            ),
+    KEY                           `idx_field_definition_param_group` (
     `paramGroupId`
 ),
     CONSTRAINT `fk_field_definition_param_group`
-    FOREIGN KEY
-(
-    `paramGroupId`
-) REFERENCES `sys_param_group`
-(
-    `id`
-) ON DELETE RESTRICT
-    );
+        FOREIGN KEY
+            (
+             `paramGroupId`
+                ) REFERENCES `sys_param_group`
+            (
+             `id`
+                ) ON DELETE RESTRICT
+);
 
 INSERT INTO `sys_param_group` (`code`, `name`, `nameEn`)
 SELECT 'FIELD_DATA_TYPE',
@@ -788,93 +634,283 @@ FROM `permission` p
 WHERE p.code = 'ParamMgt'
   AND NOT EXISTS (SELECT 1 FROM `permission` WHERE code = 'ParamRefresh');
 
+-- 操作审计
+CREATE TABLE sys_audit_outbox
+(
+    id                  BIGINT                        NOT NULL AUTO_INCREMENT,
+    `eventId`           VARCHAR(36)                   NOT NULL,
+    `operationId`       VARCHAR(36)                   NOT NULL,
+    `requestId`         VARCHAR(64),
+    `traceId`           VARCHAR(64),
+    `batchId`           VARCHAR(64),
+    `schemaVersion`     INTEGER     DEFAULT 1         NOT NULL,
+    `occurredAt`        DATETIME(3)                   NOT NULL,
+    `moduleCode`        VARCHAR(32)                   NOT NULL,
+    `operationCode`     VARCHAR(96)                   NOT NULL,
+    `phase`             VARCHAR(32) DEFAULT 'RESULT'  NOT NULL,
+    `result`            VARCHAR(16)                   NOT NULL,
+    `payload`           LONGTEXT                      NOT NULL,
+    `payloadBytes`      BIGINT                        NOT NULL,
+    `payloadHash`       VARCHAR(64)                   NOT NULL,
+    `status`            VARCHAR(16) DEFAULT 'PENDING' NOT NULL,
+    `attempts`          INTEGER     DEFAULT 0         NOT NULL,
+    `failureCount`      INTEGER     DEFAULT 0         NOT NULL,
+    `manualRetryCount`  INTEGER     DEFAULT 0         NOT NULL,
+    `nextRetryAt`       DATETIME(3),
+    `prepareDeadlineAt` DATETIME(3),
+    `workerId`          VARCHAR(128),
+    `leaseToken`        VARCHAR(36),
+    `lockedUntil`       DATETIME(3),
+    `rowVersion`        BIGINT      DEFAULT 0         NOT NULL,
+    `createdAt`         DATETIME(3)                   NOT NULL,
+    `updatedAt`         DATETIME(3)                   NOT NULL,
+    `processedAt`       DATETIME(3),
+    `lastErrorCode`     VARCHAR(64),
+    `lastErrorMessage`  VARCHAR(1000),
+    `lastRetriedBy`     VARCHAR(128),
+    `lastRetriedAt`     DATETIME(3),
+    CONSTRAINT pk_audit_outbox PRIMARY KEY (id),
+    CONSTRAINT uq_audit_outbox_event UNIQUE (`eventId`),
+    CONSTRAINT ck_audit_outbox_schema CHECK (`schemaVersion` > 0),
+    CONSTRAINT ck_audit_outbox_payload CHECK (`payloadBytes` > 0),
+    CONSTRAINT ck_audit_outbox_counts CHECK (`attempts` >= 0 AND `failureCount` >= 0 AND `manualRetryCount` >= 0 AND
+                                             `rowVersion` >= 0),
+    CONSTRAINT ck_audit_outbox_result CHECK (`result` IN ('SUCCESS', 'FAILURE', 'PARTIAL', 'NO_CHANGE', 'UNKNOWN')),
+    CONSTRAINT ck_audit_outbox_status CHECK (`status` IN
+                                             ('PREPARED', 'PENDING', 'PROCESSING', 'RETRY', 'DONE', 'DEAD')),
+    CONSTRAINT ck_audit_outbox_lease CHECK (
+        (`status` = 'PROCESSING' AND `workerId` IS NOT NULL AND `leaseToken` IS NOT NULL AND `lockedUntil` IS NOT NULL)
+            OR (`status` <> 'PROCESSING' AND `workerId` IS NULL AND `leaseToken` IS NULL AND `lockedUntil` IS NULL)
+        ),
+    CONSTRAINT ck_audit_outbox_prepare CHECK (
+        (`status` = 'PREPARED' AND `prepareDeadlineAt` IS NOT NULL)
+            OR (`status` <> 'PREPARED' AND `prepareDeadlineAt` IS NULL)
+        ),
+    CONSTRAINT ck_audit_outbox_done CHECK (
+        (`status` = 'DONE' AND `processedAt` IS NOT NULL)
+            OR (`status` <> 'DONE' AND `processedAt` IS NULL)
+        ),
+    CONSTRAINT ck_audit_outbox_due CHECK (`status` NOT IN ('PENDING', 'RETRY') OR `nextRetryAt` IS NOT NULL),
+    CONSTRAINT ck_audit_outbox_manual CHECK (
+        (`lastRetriedBy` IS NULL AND `lastRetriedAt` IS NULL)
+            OR (`lastRetriedBy` IS NOT NULL AND `lastRetriedAt` IS NOT NULL)
+        )
+);
 
-CREATE TABLE IF NOT EXISTS sys_user_mfa
+CREATE INDEX idx_audit_outbox_due
+    ON sys_audit_outbox (`status`, `nextRetryAt`, id);
+
+CREATE INDEX idx_audit_outbox_lease
+    ON sys_audit_outbox (`status`, `lockedUntil`, id);
+
+CREATE INDEX idx_audit_outbox_prepare
+    ON sys_audit_outbox (`status`, `prepareDeadlineAt`, id);
+
+CREATE INDEX idx_audit_outbox_done
+    ON sys_audit_outbox (`status`, `processedAt`, id);
+
+CREATE TABLE sys_operation_log
+(
+    id                   BIGINT                       NOT NULL AUTO_INCREMENT,
+    `eventId`            VARCHAR(36)                  NOT NULL,
+    `operationId`        VARCHAR(36)                  NOT NULL,
+    `requestId`          VARCHAR(64),
+    `traceId`            VARCHAR(64),
+    `batchId`            VARCHAR(64),
+    `schemaVersion`      INTEGER     DEFAULT 1        NOT NULL,
+    `phase`              VARCHAR(32) DEFAULT 'RESULT' NOT NULL,
+    `startedAt`          DATETIME(3)                  NOT NULL,
+    `occurredAt`         DATETIME(3)                  NOT NULL,
+    `indexedAt`          DATETIME(3)                  NOT NULL,
+    `durationMs`         BIGINT,
+    `actorType`          VARCHAR(16)                  NOT NULL,
+    `actorId`            VARCHAR(128),
+    `actorAccount`       VARCHAR(64),
+    `actorName`          VARCHAR(100)                 NOT NULL,
+    `actorRoleCode`      VARCHAR(64),
+    `actorRoleName`      VARCHAR(100),
+    `claimedAccount`     VARCHAR(64),
+    `moduleCode`         VARCHAR(32)                  NOT NULL,
+    `operationCode`      VARCHAR(96)                  NOT NULL,
+    `action`             VARCHAR(32)                  NOT NULL,
+    `summary`            VARCHAR(1000)                NOT NULL,
+    `objectCount`        INTEGER     DEFAULT 0        NOT NULL,
+    `changedObjectCount` INTEGER     DEFAULT 0        NOT NULL,
+    `fieldChangeCount`   INTEGER     DEFAULT 0        NOT NULL,
+    `result`             VARCHAR(16)                  NOT NULL,
+    `httpStatus`         SMALLINT,
+    `businessCode`       VARCHAR(64),
+    `errorCode`          VARCHAR(64),
+    `errorMessage`       VARCHAR(1000),
+    `sourceIp`           VARCHAR(64),
+    `requestMethod`      VARCHAR(16),
+    `requestPath`        VARCHAR(512),
+    `sourceType`         VARCHAR(16)                  NOT NULL,
+    `payloadHash`        VARCHAR(64)                  NOT NULL,
+    `payloadBytes`       BIGINT                       NOT NULL,
+    CONSTRAINT pk_operation_log PRIMARY KEY (id),
+    CONSTRAINT uq_operation_log_event UNIQUE (`eventId`),
+    CONSTRAINT ck_operation_log_schema CHECK (`schemaVersion` > 0),
+    CONSTRAINT ck_operation_log_counts CHECK (`objectCount` >= 0 AND `changedObjectCount` >= 0 AND
+                                              `changedObjectCount` <= `objectCount` AND `fieldChangeCount` >= 0 AND
+                                              `payloadBytes` > 0),
+    CONSTRAINT ck_operation_log_duration CHECK (`durationMs` IS NULL OR `durationMs` >= 0),
+    CONSTRAINT ck_operation_log_result CHECK (`result` IN ('SUCCESS', 'FAILURE', 'PARTIAL', 'NO_CHANGE', 'UNKNOWN')),
+    CONSTRAINT ck_operation_log_actor CHECK (`actorType` IN ('USER', 'SYSTEM', 'SERVICE', 'ANONYMOUS')),
+    CONSTRAINT ck_operation_log_user CHECK (`actorType` <> 'USER' OR
+                                            (`actorId` IS NOT NULL AND `actorAccount` IS NOT NULL)),
+    CONSTRAINT ck_operation_log_http CHECK (`httpStatus` IS NULL OR (`httpStatus` >= 100 AND `httpStatus` <= 599))
+);
+
+CREATE INDEX idx_operation_log_time
+    ON sys_operation_log (`occurredAt`, id);
+
+CREATE INDEX idx_operation_log_actor
+    ON sys_operation_log (`actorId`, `occurredAt`, id);
+
+CREATE INDEX idx_operation_log_module
+    ON sys_operation_log (`moduleCode`, `occurredAt`, id);
+
+CREATE INDEX idx_operation_log_operation
+    ON sys_operation_log (`operationId`, id);
+
+CREATE TABLE sys_operation_change
+(
+    id                 BIGINT                       NOT NULL AUTO_INCREMENT,
+    `logId`            BIGINT                       NOT NULL,
+    `objectNo`         INTEGER                      NOT NULL,
+    `entryType`        VARCHAR(16) DEFAULT 'CHANGE' NOT NULL,
+    `objectType`       VARCHAR(64)                  NOT NULL,
+    `objectId`         VARCHAR(128)                 NOT NULL,
+    `objectCode`       VARCHAR(128),
+    `objectName`       VARCHAR(256)                 NOT NULL,
+    `parentType`       VARCHAR(64),
+    `parentId`         VARCHAR(128),
+    `occurredAt`       DATETIME(3)                  NOT NULL,
+    `snapshotVersion`  INTEGER     DEFAULT 1        NOT NULL,
+    `snapshotScope`    VARCHAR(32)                  NOT NULL,
+    `beforeData`       LONGTEXT,
+    `afterData`        LONGTEXT,
+    `changes`          LONGTEXT                     NOT NULL,
+    `fieldChangeCount` INTEGER     DEFAULT 0        NOT NULL,
+    CONSTRAINT pk_operation_change PRIMARY KEY (id),
+    CONSTRAINT uq_operation_change_no UNIQUE (`logId`, `objectNo`),
+    CONSTRAINT fk_operation_change_log FOREIGN KEY (`logId`) REFERENCES sys_operation_log (id) ON DELETE RESTRICT,
+    CONSTRAINT ck_operation_change_no CHECK (`objectNo` >= 0 AND `snapshotVersion` > 0 AND `fieldChangeCount` >= 0),
+    CONSTRAINT ck_operation_change_type CHECK (`entryType` IN ('CHANGE', 'REFERENCE')),
+    CONSTRAINT ck_operation_change_scope CHECK (`snapshotScope` IN ('FULL_BUSINESS_FIELDS', 'CHANGED_FIELDS', 'NONE')),
+    CONSTRAINT ck_operation_change_ref CHECK (`entryType` <> 'REFERENCE' OR
+                                              (`snapshotScope` = 'NONE' AND `beforeData` IS NULL AND
+                                               `afterData` IS NULL AND `fieldChangeCount` = 0)),
+    CONSTRAINT ck_operation_change_parent CHECK (
+        (`parentType` IS NULL AND `parentId` IS NULL)
+            OR (`parentType` IS NOT NULL AND `parentId` IS NOT NULL)
+        )
+);
+
+CREATE INDEX idx_operation_change_object
+    ON sys_operation_change (`objectType`, `objectId`, `occurredAt`, id);
+
+CREATE INDEX idx_operation_change_parent ON sys_operation_change (`parentType`, `parentId`, `occurredAt`, id);
+
+CREATE INDEX idx_audit_outbox_created ON sys_audit_outbox (`status`, `createdAt`, id);
+
+-- Audit viewer capabilities are separate. Grant the menu and required buttons to a role explicitly.
+INSERT INTO `permission` (`name`, `code`, `type`, `parentId`, `path`, `icon`, `component`, `show`, `enable`, `order`)
+SELECT '操作日志',
+       'AuditView',
+       'MENU',
+       p.id,
+       '/pms/audit',
+       'i-fe:file-text',
+       '/src/views/pms/audit/index.vue',
+       1,
+       1,
+       5
+FROM `permission` p
+WHERE p.code = 'SysMgt'
+  AND NOT EXISTS (SELECT 1 FROM `permission` WHERE code = 'AuditView');
+INSERT INTO `permission` (`name`, `code`, `type`, `parentId`, `show`, `enable`, `order`)
+SELECT '查看日志详情', 'AuditDetail', 'BUTTON', p.id, 1, 1, 1
+FROM `permission` p
+WHERE p.code = 'AuditView'
+  AND NOT EXISTS (SELECT 1 FROM `permission` WHERE code = 'AuditDetail');
+INSERT INTO `permission` (`name`, `code`, `type`, `parentId`, `show`, `enable`, `order`)
+SELECT '导出操作日志', 'AuditExport', 'BUTTON', p.id, 1, 1, 2
+FROM `permission` p
+WHERE p.code = 'AuditView'
+  AND NOT EXISTS (SELECT 1 FROM `permission` WHERE code = 'AuditExport');
+INSERT INTO `permission` (`name`, `code`, `type`, `parentId`, `show`, `enable`, `order`)
+SELECT '查看并重试投递', 'AuditRetry', 'BUTTON', p.id, 1, 1, 3
+FROM `permission` p
+WHERE p.code = 'AuditView'
+  AND NOT EXISTS (SELECT 1 FROM `permission` WHERE code = 'AuditRetry');
+
+CREATE TABLE sys_user_mfa
 (
     user_id
-    INT
-    NOT
-    NULL,
+                      INT
+                                   NOT
+                                       NULL,
     binding_id
-    VARCHAR
-(
-    36
-) NOT NULL,
-    personal_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-    secret_ciphertext VARCHAR
-(
-    128
-) NOT NULL,
-    key_version VARCHAR
-(
-    32
-) NOT NULL,
-    last_used_step BIGINT NOT NULL,
-    recovery_hashes CLOB NOT NULL,
+                      VARCHAR(36)  NOT NULL,
+    personal_enabled  BOOLEAN      NOT NULL DEFAULT FALSE,
+    secret_ciphertext VARCHAR(128) NOT NULL,
+    key_version       VARCHAR(32)  NOT NULL,
+    last_used_step    BIGINT       NOT NULL,
+    recovery_hashes   CLOB         NOT NULL,
     PRIMARY KEY
-(
-    user_id
-),
+        (
+         user_id
+            ),
     CONSTRAINT fk_user_mfa_user FOREIGN KEY
-(
-    user_id
-) REFERENCES `user`
-(
-    id
-) ON DELETE CASCADE
-    );
+        (
+         user_id
+            ) REFERENCES `user`
+            (
+             id
+                ) ON DELETE CASCADE
+);
 
 CREATE INDEX idx_user_mfa_key_version ON sys_user_mfa (key_version, user_id);
 
-DROP TABLE IF EXISTS sys_mfa_key_rotation;
-CREATE TABLE IF NOT EXISTS sys_mfa_key_rotation
+CREATE TABLE sys_mfa_key_rotation
 (
     id
-    INT
-    NOT
-    NULL,
+                      INT
+                                  NOT
+                                      NULL,
     active_key_id
-    VARCHAR
-(
-    32
-) NULL,
-    active_since DATETIME
-(
+                      VARCHAR(32) NULL,
+    active_since      DATETIME (
     3
 ) NULL,
-    last_completed_at DATETIME
-(
+    last_completed_at DATETIME (
     3
 ) NULL,
-    status VARCHAR
-(
-    16
-) NOT NULL,
-    error_code VARCHAR
-(
-    64
-) NULL,
-    used_versions CLOB NOT NULL,
+    status            VARCHAR(16) NOT NULL,
+    error_code        VARCHAR(64) NULL,
+    used_versions     CLOB        NOT NULL,
     PRIMARY KEY
-(
-    id
-),
+        (
+         id
+            ),
     CONSTRAINT ck_mfa_rotation_singleton CHECK
-(
-    id =
-    1
-),
+        (
+        id =
+        1
+        ),
     CONSTRAINT ck_mfa_rotation_status CHECK
-(
-    status
-    IN
-(
-    'IDLE',
-    'RUNNING',
-    'COMPLETED',
-    'FAILED'
-))
-    );
+        (
+        status
+            IN
+        (
+         'IDLE',
+         'RUNNING',
+         'COMPLETED',
+         'FAILED'
+            ))
+);
 
 INSERT INTO sys_mfa_key_rotation (id, active_key_id, active_since, status, used_versions)
 SELECT 1,
@@ -883,103 +919,83 @@ SELECT 1,
        'IDLE',
        '[]' WHERE NOT EXISTS (SELECT 1 FROM sys_mfa_key_rotation WHERE id = 1);
 
-DROP TABLE IF EXISTS sys_mfa_key_settings;
-DROP TABLE IF EXISTS sys_mfa_key_material;
-CREATE TABLE IF NOT EXISTS sys_mfa_key_material
+CREATE TABLE sys_mfa_key_material
 (
     key_id
-    VARCHAR
-(
-    32
-) NOT NULL,
-    key_ciphertext VARCHAR
-(
-    128
-) NOT NULL,
-    created_at DATETIME
-(
+                   VARCHAR(32)  NOT NULL,
+    key_ciphertext VARCHAR(128) NOT NULL,
+    created_at     DATETIME (
     3
 ) NOT NULL,
-    published_at DATETIME
-(
+    published_at   DATETIME (
     3
 ) NULL,
     PRIMARY KEY
-(
-    key_id
-)
-    );
+        (
+         key_id
+            )
+);
 
-CREATE TABLE IF NOT EXISTS sys_mfa_key_settings
+CREATE TABLE sys_mfa_key_settings
 (
     id
-    INT
-    NOT
-    NULL,
+                 INT
+        NOT
+            NULL,
     revision
-    BIGINT
-    NOT
-    NULL
-    DEFAULT
-    0,
+                 BIGINT
+        NOT
+            NULL
+        DEFAULT
+            0,
     target_key_id
-    VARCHAR
-(
-    32
-) NULL,
-    published_at DATETIME
-(
+                 VARCHAR(32) NULL,
+    published_at DATETIME (
     3
 ) NULL,
     PRIMARY KEY
-(
-    id
-),
+        (
+         id
+            ),
     CONSTRAINT ck_mfa_key_settings_singleton CHECK
-(
-    id =
-    1
-)
-    );
+        (
+        id =
+        1
+        )
+);
 
 INSERT INTO sys_mfa_key_settings (id)
 SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM sys_mfa_key_settings WHERE id = 1);
 
-DROP TABLE IF EXISTS sys_system_policy;
-CREATE TABLE IF NOT EXISTS sys_system_policy
+CREATE TABLE sys_system_policy
 (
     policy_code
-    VARCHAR
-(
-    64
-) NOT NULL,
-    config CLOB NOT NULL,
-    schema_version INT NOT NULL,
-    revision BIGINT NOT NULL DEFAULT 1,
-    created_at DATETIME
-(
+                   VARCHAR(64) NOT NULL,
+    config         CLOB        NOT NULL,
+    schema_version INT         NOT NULL,
+    revision       BIGINT      NOT NULL DEFAULT 1,
+    created_at     DATETIME (
     3
 ) NOT NULL,
-    updated_at DATETIME
-(
+    updated_at     DATETIME (
     3
 ) NOT NULL,
-    updated_by BIGINT DEFAULT NULL,
+    updated_by     BIGINT               DEFAULT NULL,
     PRIMARY KEY
-(
-    policy_code
-),
+        (
+         policy_code
+            ),
     CONSTRAINT ck_system_policy_schema_version CHECK
-(
-    schema_version >
-    0
-),
+        (
+        schema_version >
+        0
+        ),
     CONSTRAINT ck_system_policy_revision CHECK
-(
-    revision >
-    0
-)
-    );
+        (
+        revision >
+        0
+        )
+);
 
 -- 只补齐缺失的默认策略，保留已保存的配置和版本。
 INSERT INTO sys_system_policy (policy_code, config, schema_version, revision, created_at, updated_at)
@@ -1031,11 +1047,7 @@ CREATE TABLE sys_department
 );
 CREATE INDEX idx_department_parent_sort ON sys_department (parent_id, sort_order, id);
 CREATE INDEX idx_department_leader ON sys_department (leader_user_id);
-ALTER TABLE `user`
-    ADD COLUMN `departmentId` BIGINT NULL;
 CREATE INDEX idx_user_department ON `user` (`departmentId`, `enable`, id);
-ALTER TABLE `user`
-    ADD COLUMN `departmentVersion` BIGINT NOT NULL DEFAULT 0;
 
 CREATE TABLE sys_department_member
 (
@@ -1110,45 +1122,31 @@ FROM `permission`
 WHERE code = 'DepartmentView';
 
 -- 交易日历：市场由参数管理提供。
-CREATE TABLE IF NOT EXISTS `sys_trading_calendar_day`
+CREATE TABLE `sys_trading_calendar_day`
 (
     `marketItemId`
-    BIGINT
-    NOT
-    NULL,
+                   BIGINT
+                               NOT
+                                   NULL,
     `calendarDate`
-    DATE
-    NOT
-    NULL,
+                   DATE
+                               NOT
+                                   NULL,
     `calendarDate8`
-    CHAR
-(
-    8
-) NOT NULL,
-    `isTradingDay` TINYINT NOT NULL,
-    `holidayName` VARCHAR
-(
-    100
-) DEFAULT NULL,
-    `source` VARCHAR
-(
-    24
-) NOT NULL,
-    `remark` VARCHAR
-(
-    500
-) DEFAULT NULL,
-    `createdBy` BIGINT DEFAULT NULL,
-    `createdAt` DATETIME
-(
+                   CHAR(8)     NOT NULL,
+    `isTradingDay` TINYINT     NOT NULL,
+    `holidayName`  VARCHAR(100) DEFAULT NULL,
+    `source`       VARCHAR(24) NOT NULL,
+    `remark`       VARCHAR(500) DEFAULT NULL,
+    `createdBy`    BIGINT       DEFAULT NULL,
+    `createdAt`    DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
     3
 ),
-    `updatedBy` BIGINT DEFAULT NULL,
-    `updatedAt` DATETIME
-(
+    `updatedBy`    BIGINT       DEFAULT NULL,
+    `updatedAt`    DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
@@ -1158,56 +1156,56 @@ CREATE TABLE IF NOT EXISTS `sys_trading_calendar_day`
     3
 ),
     PRIMARY KEY
-(
-    `marketItemId`,
-    `calendarDate`
-),
+        (
+         `marketItemId`,
+         `calendarDate`
+            ),
     CONSTRAINT `fk_trading_calendar_market_item`
-    FOREIGN KEY
-(
-    `marketItemId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT,
+        FOREIGN KEY
+            (
+             `marketItemId`
+                ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT,
     CONSTRAINT `ck_trading_calendar_status` CHECK
-(
-    `isTradingDay`
-    IN
-(
-    0,
-    1
-)),
+        (
+        `isTradingDay`
+            IN
+        (
+         0,
+         1
+            )),
     CONSTRAINT `ck_trading_calendar_source` CHECK
-(
-    `source`
-    IN
-(
-    'INIT',
-    'EXCEL',
-    'MANUAL'
-)),
+        (
+        `source`
+            IN
+        (
+         'INIT',
+         'EXCEL',
+         'MANUAL'
+            )),
     CONSTRAINT `ck_trading_calendar_date8` CHECK
-(
-    `calendarDate8` =
-    CONCAT(
-    LPAD(
-    YEAR
+        (
+        `calendarDate8` =
+        CONCAT(
+                LPAD(
+                    YEAR
 (
     `calendarDate`
 ), 4, '0'),
-    LPAD
-(
-    MONTH
+                LPAD
+                (
+                    MONTH
 (
     `calendarDate`
 ), 2, '0'), LPAD
-(
-    DAYOFMONTH
-(
-    `calendarDate`
-), 2, '0')))
-    );
+            (
+                        DAYOFMONTH
+                        (
+                                `calendarDate`
+                        ), 2, '0')))
+);
 
 INSERT INTO `sys_param_group` (`code`, `name`, `nameEn`, `fieldConfig`)
 SELECT 'TRADING_MARKET',
@@ -1312,433 +1310,328 @@ WHERE p.code = 'TradingCalendarMgt'
   AND NOT EXISTS (SELECT 1 FROM `permission` WHERE code = 'TradingCalendarImport');
 
 -- 工作台待办、周期及流程。业务人员 ID 与名称为历史快照，个人标记随账号删除。
-CREATE TABLE IF NOT EXISTS `wb_todo_series`
+CREATE TABLE `wb_todo_series`
 (
     `id`
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                        BIGINT
+                                     NOT
+                                         NULL
+        AUTO_INCREMENT,
     `ownerUserId`
-    INT
-    NOT
-    NULL,
+                        INT
+                                     NOT
+                                         NULL,
     `ownerName`
-    VARCHAR
-(
-    100
-) NOT NULL,
-    `assigneeUserId` INT NOT NULL,
-    `title` VARCHAR
-(
-    200
-) NOT NULL,
-    `description` TEXT,
-    `priority` VARCHAR
-(
-    12
-) NOT NULL DEFAULT 'NORMAL',
-    `frequency` VARCHAR
-(
-    16
-) NOT NULL,
-    `intervalValue` INT NOT NULL,
-    `weekdaysMask` SMALLINT DEFAULT NULL,
-    `monthDayMode` VARCHAR
-(
-    12
-) DEFAULT NULL,
-    `anchorDate` DATE NOT NULL,
-    `untilDate` DATE DEFAULT NULL,
-    `durationDays` INT DEFAULT NULL,
-    `dueOffsetDays` INT DEFAULT NULL,
-    `marketItemId` BIGINT DEFAULT NULL,
-    `startTradeOffset` INT DEFAULT NULL,
-    `endTradeOffset` INT DEFAULT NULL,
-    `dueTradeOffset` INT DEFAULT NULL,
-    `dimension1ItemId` BIGINT DEFAULT NULL,
-    `dimension2ItemId` BIGINT DEFAULT NULL,
-    `dimension3ItemId` BIGINT DEFAULT NULL,
-    `dimension4ItemId` BIGINT DEFAULT NULL,
-    `dimension5ItemId` BIGINT DEFAULT NULL,
-    `status` VARCHAR
-(
-    12
-) NOT NULL DEFAULT 'ACTIVE',
-    `ruleRevision` INT NOT NULL DEFAULT 1,
-    `lastBaseDate` DATE DEFAULT NULL,
-    `nextBaseDate` DATE DEFAULT NULL,
-    `effectiveFromDate` DATE NOT NULL,
-    `nextCheckAt` DATETIME
-(
+                        VARCHAR(100) NOT NULL,
+    `assigneeUserId`    INT          NOT NULL,
+    `title`             VARCHAR(200) NOT NULL,
+    `description`       TEXT,
+    `priority`          VARCHAR(12)  NOT NULL DEFAULT 'NORMAL',
+    `frequency`         VARCHAR(16)  NOT NULL,
+    `intervalValue`     INT          NOT NULL,
+    `weekdaysMask`      SMALLINT              DEFAULT NULL,
+    `monthDayMode`      VARCHAR(12)           DEFAULT NULL,
+    `anchorDate`        DATE         NOT NULL,
+    `untilDate`         DATE                  DEFAULT NULL,
+    `durationDays`      INT                   DEFAULT NULL,
+    `dueOffsetDays`     INT                   DEFAULT NULL,
+    `marketItemId`      BIGINT                DEFAULT NULL,
+    `startTradeOffset`  INT                   DEFAULT NULL,
+    `endTradeOffset`    INT                   DEFAULT NULL,
+    `dueTradeOffset`    INT                   DEFAULT NULL,
+    `dimension1ItemId`  BIGINT                DEFAULT NULL,
+    `dimension2ItemId`  BIGINT                DEFAULT NULL,
+    `dimension3ItemId`  BIGINT                DEFAULT NULL,
+    `dimension4ItemId`  BIGINT                DEFAULT NULL,
+    `dimension5ItemId`  BIGINT                DEFAULT NULL,
+    `status`            VARCHAR(12)  NOT NULL DEFAULT 'ACTIVE',
+    `ruleRevision`      INT          NOT NULL DEFAULT 1,
+    `lastBaseDate`      DATE                  DEFAULT NULL,
+    `nextBaseDate`      DATE                  DEFAULT NULL,
+    `effectiveFromDate` DATE         NOT NULL,
+    `nextCheckAt`       DATETIME (
     3
 ) DEFAULT NULL,
-    `blockedDate` DATE DEFAULT NULL,
-    `blockReason` VARCHAR
-(
-    32
-) DEFAULT NULL,
-    `version` BIGINT NOT NULL DEFAULT 0,
-    `createdAt` DATETIME
-(
+    `blockedDate`       DATE                  DEFAULT NULL,
+    `blockReason`       VARCHAR(32)           DEFAULT NULL,
+    `version`           BIGINT       NOT NULL DEFAULT 0,
+    `createdAt`         DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
     3
 ),
-    `updatedAt` DATETIME
-(
+    `updatedAt`         DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
     3
 ),
     PRIMARY KEY
-(
-    `id`
-),
-    KEY `idx_todo_series_due`
-(
+        (
+         `id`
+            ),
+    KEY                 `idx_todo_series_due` (
     `status`,
     `nextCheckAt`,
     `id`
 ),
-    KEY `idx_todo_series_owner`
-(
+    KEY                 `idx_todo_series_owner` (
     `ownerUserId`,
     `status`,
     `id`
 ),
     CONSTRAINT `ck_todo_series_interval` CHECK
-(
-    `intervalValue`
-    >=
-    1
-),
+        (
+        `intervalValue`
+            >=
+        1
+        ),
     CONSTRAINT `fk_todo_series_market` FOREIGN KEY
-(
-    `marketItemId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT,
+        (
+         `marketItemId`
+            ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT,
     CONSTRAINT `fk_todo_series_dimension1` FOREIGN KEY
-(
-    `dimension1ItemId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT,
+        (
+         `dimension1ItemId`
+            ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT,
     CONSTRAINT `fk_todo_series_dimension2` FOREIGN KEY
-(
-    `dimension2ItemId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT,
+        (
+         `dimension2ItemId`
+            ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT,
     CONSTRAINT `fk_todo_series_dimension3` FOREIGN KEY
-(
-    `dimension3ItemId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT,
+        (
+         `dimension3ItemId`
+            ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT,
     CONSTRAINT `fk_todo_series_dimension4` FOREIGN KEY
-(
-    `dimension4ItemId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT,
+        (
+         `dimension4ItemId`
+            ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT,
     CONSTRAINT `fk_todo_series_dimension5` FOREIGN KEY
-(
-    `dimension5ItemId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT
-    );
+        (
+         `dimension5ItemId`
+            ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT
+);
 
-CREATE TABLE IF NOT EXISTS `wb_todo`
+CREATE TABLE `wb_todo`
 (
     `id`
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                       BIGINT
+                                    NOT
+                                        NULL
+        AUTO_INCREMENT,
     `title`
-    VARCHAR
-(
-    200
-) NOT NULL,
-    `description` TEXT,
-    `origin` VARCHAR
-(
-    16
-) NOT NULL,
-    `priority` VARCHAR
-(
-    12
-) NOT NULL DEFAULT 'NORMAL',
-    `status` VARCHAR
-(
-    16
-) NOT NULL DEFAULT 'OPEN',
-    `ownerUserId` INT DEFAULT NULL,
-    `ownerName` VARCHAR
-(
-    100
-) DEFAULT NULL,
-    `departmentId` BIGINT DEFAULT NULL,
-    `assigneeUserId` INT NOT NULL,
-    `assigneeName` VARCHAR
-(
-    100
-) NOT NULL,
-    `sourceModule` VARCHAR
-(
-    64
-) DEFAULT NULL,
-    `businessType` VARCHAR
-(
-    64
-) DEFAULT NULL,
-    `businessId` VARCHAR
-(
-    128
-) DEFAULT NULL,
-    `requestScope` VARCHAR
-(
-    128
-) DEFAULT NULL,
-    `requestKey` VARCHAR
-(
-    128
-) DEFAULT NULL,
-    `requestHash` CHAR
-(
-    64
-) DEFAULT NULL,
-    `scheduleMode` VARCHAR
-(
-    12
-) NOT NULL,
-    `startDate` DATE DEFAULT NULL,
-    `endDate` DATE DEFAULT NULL,
-    `dueDate` DATE DEFAULT NULL,
-    `marketItemId` BIGINT DEFAULT NULL,
-    `tradeBaseDate` DATE DEFAULT NULL,
-    `startTradeOffset` INT DEFAULT NULL,
-    `endTradeOffset` INT DEFAULT NULL,
-    `dueTradeOffset` INT DEFAULT NULL,
-    `dimension1ItemId` BIGINT DEFAULT NULL,
-    `dimension2ItemId` BIGINT DEFAULT NULL,
-    `dimension3ItemId` BIGINT DEFAULT NULL,
-    `dimension4ItemId` BIGINT DEFAULT NULL,
-    `dimension5ItemId` BIGINT DEFAULT NULL,
-    `seriesId` BIGINT DEFAULT NULL,
-    `seriesRevision` INT DEFAULT NULL,
-    `seriesBaseDate` DATE DEFAULT NULL,
-    `occurrenceDate` DATE DEFAULT NULL,
-    `occurrenceEdited` BOOLEAN NOT NULL DEFAULT FALSE,
-    `closedAt` DATETIME
-(
+                       VARCHAR(200) NOT NULL,
+    `description`      TEXT,
+    `origin`           VARCHAR(16)  NOT NULL,
+    `priority`         VARCHAR(12)  NOT NULL DEFAULT 'NORMAL',
+    `status`           VARCHAR(16)  NOT NULL DEFAULT 'OPEN',
+    `ownerUserId`      INT                   DEFAULT NULL,
+    `ownerName`        VARCHAR(100)          DEFAULT NULL,
+    `departmentId`     BIGINT                DEFAULT NULL,
+    `assigneeUserId`   INT          NOT NULL,
+    `assigneeName`     VARCHAR(100) NOT NULL,
+    `sourceModule`     VARCHAR(64)           DEFAULT NULL,
+    `businessType`     VARCHAR(64)           DEFAULT NULL,
+    `businessId`       VARCHAR(128)          DEFAULT NULL,
+    `requestScope`     VARCHAR(128)          DEFAULT NULL,
+    `requestKey`       VARCHAR(128)          DEFAULT NULL,
+    `requestHash`      CHAR(64)              DEFAULT NULL,
+    `scheduleMode`     VARCHAR(12)  NOT NULL,
+    `startDate`        DATE                  DEFAULT NULL,
+    `endDate`          DATE                  DEFAULT NULL,
+    `dueDate`          DATE                  DEFAULT NULL,
+    `marketItemId`     BIGINT                DEFAULT NULL,
+    `tradeBaseDate`    DATE                  DEFAULT NULL,
+    `startTradeOffset` INT                   DEFAULT NULL,
+    `endTradeOffset`   INT                   DEFAULT NULL,
+    `dueTradeOffset`   INT                   DEFAULT NULL,
+    `dimension1ItemId` BIGINT                DEFAULT NULL,
+    `dimension2ItemId` BIGINT                DEFAULT NULL,
+    `dimension3ItemId` BIGINT                DEFAULT NULL,
+    `dimension4ItemId` BIGINT                DEFAULT NULL,
+    `dimension5ItemId` BIGINT                DEFAULT NULL,
+    `seriesId`         BIGINT                DEFAULT NULL,
+    `seriesRevision`   INT                   DEFAULT NULL,
+    `seriesBaseDate`   DATE                  DEFAULT NULL,
+    `occurrenceDate`   DATE                  DEFAULT NULL,
+    `occurrenceEdited` BOOLEAN      NOT NULL DEFAULT FALSE,
+    `closedAt`         DATETIME (
     3
 ) DEFAULT NULL,
-    `closedBy` INT DEFAULT NULL,
-    `cancelKind` VARCHAR
-(
-    16
-) DEFAULT NULL,
-    `cancelReason` VARCHAR
-(
-    500
-) DEFAULT NULL,
-    `version` BIGINT NOT NULL DEFAULT 0,
-    `createdAt` DATETIME
-(
+    `closedBy`         INT                   DEFAULT NULL,
+    `cancelKind`       VARCHAR(16)           DEFAULT NULL,
+    `cancelReason`     VARCHAR(500)          DEFAULT NULL,
+    `version`          BIGINT       NOT NULL DEFAULT 0,
+    `createdAt`        DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
     3
 ),
-    `updatedAt` DATETIME
-(
+    `updatedAt`        DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
     3
 ),
     PRIMARY KEY
-(
-    `id`
-),
+        (
+         `id`
+            ),
     UNIQUE KEY `uk_todo_request`
-(
-    `requestScope`,
-    `requestKey`
-),
+        (
+        `requestScope`,
+        `requestKey`
+        ),
     UNIQUE KEY `uk_todo_occurrence`
-(
-    `seriesId`,
-    `seriesBaseDate`,
-    `seriesRevision`
-),
-    KEY `idx_todo_series_occurrence`
-(
+        (
+        `seriesId`,
+        `seriesBaseDate`,
+        `seriesRevision`
+        ),
+    KEY                `idx_todo_series_occurrence` (
     `seriesId`,
     `occurrenceDate`
 ),
-    KEY `idx_todo_business`
-(
+    KEY                `idx_todo_business` (
     `sourceModule`,
     `businessType`,
     `businessId`
 ),
-    KEY `idx_todo_assignee`
-(
+    KEY                `idx_todo_assignee` (
     `assigneeUserId`,
     `status`,
     `dueDate`,
     `id`
 ),
-    KEY `idx_todo_owner`
-(
+    KEY                `idx_todo_owner` (
     `ownerUserId`,
     `status`,
     `createdAt`,
     `id`
 ),
-    KEY `idx_todo_assignee_plan`
-(
+    KEY                `idx_todo_assignee_plan` (
     `assigneeUserId`,
     `endDate`,
     `startDate`
 ),
-    KEY `idx_todo_assignee_due`
-(
+    KEY                `idx_todo_assignee_due` (
     `assigneeUserId`,
     `dueDate`
 ),
     CONSTRAINT `ck_todo_plan_dates` CHECK
-(
-(
-    `startDate`
-    IS
-    NULL
-    AND
-    `endDate`
-    IS
-    NULL
-)
-    OR
-(
-    `startDate`
-    IS
-    NOT
-    NULL
-    AND
-    `endDate`
-    IS
-    NOT
-    NULL
-    AND
-    `endDate`
-    >=
-    `startDate`
-)
-    ),
+        (
+        (
+            `startDate` IS NULL
+                AND
+            `endDate` IS NULL
+            )
+            OR
+        (
+            `startDate` IS NOT NULL
+                AND
+            `endDate` IS NOT NULL
+                AND
+            `endDate`
+                >=
+            `startDate`
+            )
+        ),
     CONSTRAINT `fk_todo_series` FOREIGN KEY
-(
-    `seriesId`
-) REFERENCES `wb_todo_series`
-(
-    `id`
-) ON DELETE RESTRICT,
+        (
+         `seriesId`
+            ) REFERENCES `wb_todo_series`
+            (
+             `id`
+                ) ON DELETE RESTRICT,
     CONSTRAINT `fk_todo_market` FOREIGN KEY
-(
-    `marketItemId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT,
+        (
+         `marketItemId`
+            ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT,
     CONSTRAINT `fk_todo_dimension1` FOREIGN KEY
-(
-    `dimension1ItemId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT,
+        (
+         `dimension1ItemId`
+            ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT,
     CONSTRAINT `fk_todo_dimension2` FOREIGN KEY
-(
-    `dimension2ItemId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT,
+        (
+         `dimension2ItemId`
+            ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT,
     CONSTRAINT `fk_todo_dimension3` FOREIGN KEY
-(
-    `dimension3ItemId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT,
+        (
+         `dimension3ItemId`
+            ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT,
     CONSTRAINT `fk_todo_dimension4` FOREIGN KEY
-(
-    `dimension4ItemId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT,
+        (
+         `dimension4ItemId`
+            ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT,
     CONSTRAINT `fk_todo_dimension5` FOREIGN KEY
-(
-    `dimension5ItemId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT
-    );
+        (
+         `dimension5ItemId`
+            ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT
+);
 
-CREATE TABLE IF NOT EXISTS `wb_todo_business_context`
+CREATE TABLE `wb_todo_business_context`
 (
     `todoId`
-    BIGINT
-    NOT
-    NULL,
+                   BIGINT
+                                NOT
+                                    NULL,
     `recordModule`
-    VARCHAR
-(
-    64
-) NOT NULL,
-    `recordType` VARCHAR
-(
-    64
-) NOT NULL,
-    `recordId` VARCHAR
-(
-    256
-) NOT NULL,
-    `taskKindCode` VARCHAR
-(
-    64
-) NOT NULL,
-    `createdAt` TIMESTAMP
-(
-    3
-) NOT NULL,
+                   VARCHAR(64)  NOT NULL,
+    `recordType`   VARCHAR(64)  NOT NULL,
+    `recordId`     VARCHAR(256) NOT NULL,
+    `taskKindCode` VARCHAR(64)  NOT NULL,
+    `createdAt`    TIMESTAMP(3) NOT NULL,
     PRIMARY KEY
-(
-    `todoId`
-),
+        (
+         `todoId`
+            ),
     CONSTRAINT `fk_todo_business_context_todo` FOREIGN KEY
-(
-    `todoId`
-)
-    REFERENCES `wb_todo`
-(
-    `id`
-) ON DELETE CASCADE ON UPDATE RESTRICT
-    );
+        (
+         `todoId`
+            )
+        REFERENCES `wb_todo`
+            (
+             `id`
+                ) ON DELETE CASCADE ON UPDATE RESTRICT
+);
 CREATE INDEX IF NOT EXISTS `idx_todo_business_context_record` ON `wb_todo_business_context` (`recordModule`, `recordType`, `recordId`, `todoId`);
 COMMENT
 ON TABLE `wb_todo_business_context` IS '待办业务上下文，记录用于查询和授权的所属单据及任务环节';
@@ -1755,45 +1648,33 @@ ON COLUMN `wb_todo_business_context`.`taskKindCode` IS '待办在所属单据中
 COMMENT
 ON COLUMN `wb_todo_business_context`.`createdAt` IS '业务上下文首次写入时间，UTC 毫秒精度，历史补写时记录实际写入时间';
 
-CREATE TABLE IF NOT EXISTS `wb_todo_business_link`
+CREATE TABLE `wb_todo_business_link`
 (
     `todoId`
-    BIGINT
-    NOT
-    NULL,
+                BIGINT
+                             NOT
+                                 NULL,
     `refModule`
-    VARCHAR
-(
-    64
-) NOT NULL,
-    `refType` VARCHAR
-(
-    64
-) NOT NULL,
-    `refId` VARCHAR
-(
-    256
-) NOT NULL,
-    `createdAt` TIMESTAMP
-(
-    3
-) NOT NULL,
+                VARCHAR(64)  NOT NULL,
+    `refType`   VARCHAR(64)  NOT NULL,
+    `refId`     VARCHAR(256) NOT NULL,
+    `createdAt` TIMESTAMP(3) NOT NULL,
     PRIMARY KEY
-(
-    `todoId`,
-    `refModule`,
-    `refType`,
-    `refId`
-),
+        (
+         `todoId`,
+         `refModule`,
+         `refType`,
+         `refId`
+            ),
     CONSTRAINT `fk_todo_business_link_context` FOREIGN KEY
-(
-    `todoId`
-)
-    REFERENCES `wb_todo_business_context`
-(
-    `todoId`
-) ON DELETE CASCADE ON UPDATE RESTRICT
-    );
+        (
+         `todoId`
+            )
+        REFERENCES `wb_todo_business_context`
+            (
+             `todoId`
+                ) ON DELETE CASCADE ON UPDATE RESTRICT
+);
 CREATE INDEX IF NOT EXISTS `idx_todo_business_link_ref` ON `wb_todo_business_link` (`refModule`, `refType`, `refId`, `todoId`);
 COMMENT
 ON TABLE `wb_todo_business_link` IS '待办业务归集关系，支持从多个业务对象查询同一条待办';
@@ -1808,119 +1689,109 @@ ON COLUMN `wb_todo_business_link`.`refId` IS '归集对象的稳定主键，按�
 COMMENT
 ON COLUMN `wb_todo_business_link`.`createdAt` IS '归集关系首次写入时间，UTC 毫秒精度，历史补写时记录实际写入时间';
 
-CREATE TABLE IF NOT EXISTS `wb_todo_personal_dimension`
+CREATE TABLE `wb_todo_personal_dimension`
 (
     `userId`
-    INT
-    NOT
-    NULL,
+                  INT
+                               NOT
+                                   NULL,
     `slotNo`
-    SMALLINT
-    NOT
-    NULL,
+                  SMALLINT
+                               NOT
+                                   NULL,
     `name`
-    VARCHAR
-(
-    100
-) NOT NULL,
-    `optionsJson` CLOB NOT NULL,
-    `enable` BOOLEAN NOT NULL DEFAULT FALSE,
-    `version` BIGINT NOT NULL DEFAULT 0,
-    `createdAt` DATETIME
-(
+                  VARCHAR(100) NOT NULL,
+    `optionsJson` CLOB         NOT NULL,
+    `enable`      BOOLEAN      NOT NULL DEFAULT FALSE,
+    `version`     BIGINT       NOT NULL DEFAULT 0,
+    `createdAt`   DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
     3
 ),
-    `updatedAt` DATETIME
-(
+    `updatedAt`   DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
     3
 ),
     PRIMARY KEY
-(
-    `userId`,
-    `slotNo`
-),
+        (
+         `userId`,
+         `slotNo`
+            ),
     CONSTRAINT `ck_todo_personal_slot` CHECK
-(
-    `slotNo`
-    BETWEEN
-    1
-    AND
-    5
-),
+        (
+        `slotNo`
+            BETWEEN
+            1
+            AND
+            5
+        ),
     CONSTRAINT `fk_todo_personal_user` FOREIGN KEY
-(
-    `userId`
-) REFERENCES `user`
-(
-    `id`
-) ON DELETE CASCADE
-    );
+        (
+         `userId`
+            ) REFERENCES `user`
+            (
+             `id`
+                ) ON DELETE CASCADE
+);
 
-CREATE TABLE IF NOT EXISTS `wb_todo_personal_value`
+CREATE TABLE `wb_todo_personal_value`
 (
     `userId`
-    INT
-    NOT
-    NULL,
+                INT
+                             NOT
+                                 NULL,
     `todoId`
-    BIGINT
-    NOT
-    NULL,
+                BIGINT
+                             NOT
+                                 NULL,
     `slotNo`
-    SMALLINT
-    NOT
-    NULL,
+                SMALLINT
+                             NOT
+                                 NULL,
     `optionKey`
-    VARCHAR
-(
-    100
-) NOT NULL,
-    `updatedAt` DATETIME
-(
+                VARCHAR(100) NOT NULL,
+    `updatedAt` DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
     3
 ),
     PRIMARY KEY
-(
-    `userId`,
-    `todoId`,
-    `slotNo`
-),
-    KEY `idx_todo_personal_filter`
-(
+        (
+         `userId`,
+         `todoId`,
+         `slotNo`
+            ),
+    KEY         `idx_todo_personal_filter` (
     `userId`,
     `slotNo`,
     `optionKey`,
     `todoId`
 ),
     CONSTRAINT `fk_todo_personal_value_todo` FOREIGN KEY
-(
-    `todoId`
-) REFERENCES `wb_todo`
-(
-    `id`
-) ON DELETE CASCADE,
+        (
+         `todoId`
+            ) REFERENCES `wb_todo`
+            (
+             `id`
+                ) ON DELETE CASCADE,
     CONSTRAINT `fk_todo_personal_value_slot` FOREIGN KEY
-(
-    `userId`,
-    `slotNo`
-)
-    REFERENCES `wb_todo_personal_dimension`
-(
-    `userId`,
-    `slotNo`
-) ON DELETE CASCADE
-    );
+        (
+         `userId`,
+         `slotNo`
+            )
+        REFERENCES `wb_todo_personal_dimension`
+            (
+             `userId`,
+             `slotNo`
+                ) ON DELETE CASCADE
+);
 
-CREATE TABLE IF NOT EXISTS `wf_definition` COMMENT '流程模板及发布版本'
+CREATE TABLE `wf_definition` COMMENT '流程模板及发布版本'
 (
     `id`
     BIGINT
@@ -1976,7 +1847,7 @@ CREATE TABLE IF NOT EXISTS `wf_definition` COMMENT '流程模板及发布版本'
     `revision`
 ));
 
-CREATE TABLE IF NOT EXISTS `wf_instance` COMMENT '流程实例、业务来源和当前字段值'
+CREATE TABLE `wf_instance` COMMENT '流程实例、业务来源和当前字段值'
 (
     `id`
     BIGINT
@@ -2123,7 +1994,7 @@ CREATE TABLE IF NOT EXISTS `wf_instance` COMMENT '流程实例、业务来源和
 ) ON DELETE RESTRICT);
 
 -- 同一个节点的每次重开增加轮次，历史行用于审批记录和精准退回。
-CREATE TABLE IF NOT EXISTS `wf_node_instance` COMMENT '流程节点的每轮执行状态'
+CREATE TABLE `wf_node_instance` COMMENT '流程节点的每轮执行状态'
 (
     `id`
     BIGINT
@@ -2167,6 +2038,18 @@ CREATE TABLE IF NOT EXISTS `wf_node_instance` COMMENT '流程节点的每轮执�
 (
     3
 ) DEFAULT NULL COMMENT '结束时间',
+    assignmentReason VARCHAR
+(
+    16
+) NOT NULL DEFAULT 'NORMAL' COMMENT '分派原因：NORMAL 正常推进，RETURNED 退回返工',
+    CONSTRAINT ck_wf_node_assign_reason CHECK
+(
+    assignmentReason
+    IN
+(
+    'NORMAL',
+    'RETURNED'
+)),
     PRIMARY KEY
 (
     `id`
@@ -2199,7 +2082,7 @@ CREATE TABLE IF NOT EXISTS `wf_node_instance` COMMENT '流程节点的每轮执�
 ));
 
 -- 精准退回子节点或收回时，单独记录沿用结果的其他已完成子轮次。
-CREATE TABLE IF NOT EXISTS `wf_node_reuse` COMMENT '汇总节点沿用的已完成子节点轮次'
+CREATE TABLE `wf_node_reuse` COMMENT '汇总节点沿用的已完成子节点轮次'
 (
     `parentNodeInstanceId`
     BIGINT
@@ -2235,7 +2118,7 @@ CREATE TABLE IF NOT EXISTS `wf_node_reuse` COMMENT '汇总节点沿用的已完�
 ));
 
 -- 主备必须属于角色成员，撤销成员关系时清理配置。主办唯一键允许多行空值。
-CREATE TABLE IF NOT EXISTS `wf_role_handler` COMMENT '角色成员的流程主办和备办配置'
+CREATE TABLE `wf_role_handler` COMMENT '角色成员的流程主办和备办配置'
 (
     `userId`
     INT
@@ -2305,7 +2188,7 @@ CREATE TABLE IF NOT EXISTS `wf_role_handler` COMMENT '角色成员的流程主�
     ));
 
 -- 转办时段重叠由应用在同一用户行锁下校验。任务历史独立保留。
-CREATE TABLE IF NOT EXISTS `wf_user_delegation` COMMENT '个人资料中的休假转办时段'
+CREATE TABLE `wf_user_delegation` COMMENT '个人资料中的休假转办时段'
 (
     `id`
     BIGINT
@@ -2367,7 +2250,7 @@ CREATE TABLE IF NOT EXISTS `wf_user_delegation` COMMENT '个人资料中的休�
 ));
 
 -- 收件人及身份在分派时固定。待办自动关闭时不补写人工处理时间或意见。
-CREATE TABLE IF NOT EXISTS `wf_node_task` COMMENT '节点轮次与统一待办的关联及处理记录'
+CREATE TABLE `wf_node_task` COMMENT '节点轮次与统一待办的关联及处理记录'
 (
     `id`
     BIGINT
@@ -2465,7 +2348,7 @@ CREATE TABLE IF NOT EXISTS `wf_node_task` COMMENT '节点轮次与统一待办�
 ));
 
 -- 同一个动作请求键只在本实例内生效，流程状态和事件在同一事务提交。
-CREATE TABLE IF NOT EXISTS `wf_flow_event` COMMENT '流程动作、流转历史和幂等记录'
+CREATE TABLE `wf_flow_event` COMMENT '流程动作、流转历史和幂等记录'
 (
     `id`
     BIGINT
@@ -2569,7 +2452,7 @@ CREATE TABLE IF NOT EXISTS `wf_flow_event` COMMENT '流程动作、流转历史�
 
 -- 只为已登记来源且订阅了该事件的流程实例创建投递记录。
 -- 同一事件只需投递给其来源模块，主键直接使用流程事件 ID。
-CREATE TABLE IF NOT EXISTS `wf_business_delivery` COMMENT '业务流程事件的持久化投递队列'
+CREATE TABLE `wf_business_delivery` COMMENT '业务流程事件的持久化投递队列'
 (
     `eventId`
     BIGINT
@@ -2643,7 +2526,7 @@ CREATE TABLE IF NOT EXISTS `wf_business_delivery` COMMENT '业务流程事件的
 ));
 
 -- 文档中心负责文件内容及版本；流程仅登记有权上传的任务及字段。
-CREATE TABLE IF NOT EXISTS `wf_attachment_upload` COMMENT '流程附件的临时上传及挂接记录'
+CREATE TABLE `wf_attachment_upload` COMMENT '流程附件的临时上传及挂接记录'
 (
     `id`
     BIGINT
@@ -2865,325 +2748,234 @@ WHERE p.code = 'WorkbenchTodo'
 
 -- 文档中心
 
-CREATE TABLE IF NOT EXISTS `doc_document`
+CREATE TABLE `doc_document`
 (
     `id`
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                        BIGINT
+                                     NOT
+                                         NULL
+        AUTO_INCREMENT,
     `name`
-    VARCHAR
-(
-    255
-) NOT NULL,
-    `departmentId` BIGINT DEFAULT NULL,
-    `productId` BIGINT DEFAULT NULL,
-    `dimension1Value` VARCHAR
-(
-    255
-) DEFAULT NULL,
-    `dimension2Value` VARCHAR
-(
-    255
-) DEFAULT NULL,
-    `dimension3Value` VARCHAR
-(
-    255
-) DEFAULT NULL,
-    `dimension4Value` VARCHAR
-(
-    255
-) DEFAULT NULL,
-    `dimension5Value` VARCHAR
-(
-    255
-) DEFAULT NULL,
-    `dimension6Value` VARCHAR
-(
-    255
-) DEFAULT NULL,
-    `sourceModule` VARCHAR
-(
-    64
-) DEFAULT NULL,
-    `businessType` VARCHAR
-(
-    64
-) DEFAULT NULL,
-    `businessId` VARCHAR
-(
-    128
-) DEFAULT NULL,
-    `businessVersionId` BIGINT DEFAULT NULL,
-    `createdBy` INT NOT NULL,
-    `updatedBy` INT NOT NULL,
-    `createdAt` DATETIME
-(
+                        VARCHAR(255) NOT NULL,
+    `departmentId`      BIGINT       DEFAULT NULL,
+    `productId`         BIGINT       DEFAULT NULL,
+    `dimension1Value`   VARCHAR(255) DEFAULT NULL,
+    `dimension2Value`   VARCHAR(255) DEFAULT NULL,
+    `dimension3Value`   VARCHAR(255) DEFAULT NULL,
+    `dimension4Value`   VARCHAR(255) DEFAULT NULL,
+    `dimension5Value`   VARCHAR(255) DEFAULT NULL,
+    `dimension6Value`   VARCHAR(255) DEFAULT NULL,
+    `sourceModule`      VARCHAR(64)  DEFAULT NULL,
+    `businessType`      VARCHAR(64)  DEFAULT NULL,
+    `businessId`        VARCHAR(128) DEFAULT NULL,
+    `businessVersionId` BIGINT       DEFAULT NULL,
+    `createdBy`         INT          NOT NULL,
+    `updatedBy`         INT          NOT NULL,
+    `createdAt`         DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
     3
 ),
-    `updatedAt` DATETIME
-(
+    `updatedAt`         DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
     3
 ),
-    `deletedAt` DATETIME
-(
+    `deletedAt`         DATETIME (
     3
 ) DEFAULT NULL,
     PRIMARY KEY
-(
-    `id`
-),
-    KEY `idx_doc_owner`
-(
+        (
+         `id`
+            ),
+    KEY                 `idx_doc_owner` (
     `createdBy`,
     `deletedAt`,
     `sourceModule`,
     `id`
 ),
-    KEY `idx_doc_business`
-(
+    KEY                 `idx_doc_business` (
     `sourceModule`,
     `businessType`,
     `businessId`,
     `deletedAt`,
     `id`
 ),
-    KEY `idx_doc_department`
-(
+    KEY                 `idx_doc_department` (
     `departmentId`
 ),
-    KEY `idx_doc_product`
-(
+    KEY                 `idx_doc_product` (
     `productId`
 ),
-    KEY `idx_doc_dimension1`
-(
+    KEY                 `idx_doc_dimension1` (
     `dimension1Value`
 ),
-    KEY `idx_doc_dimension2`
-(
+    KEY                 `idx_doc_dimension2` (
     `dimension2Value`
 ),
-    KEY `idx_doc_dimension3`
-(
+    KEY                 `idx_doc_dimension3` (
     `dimension3Value`
 ),
-    KEY `idx_doc_dimension4`
-(
+    KEY                 `idx_doc_dimension4` (
     `dimension4Value`
 ),
-    KEY `idx_doc_dimension5`
-(
+    KEY                 `idx_doc_dimension5` (
     `dimension5Value`
 ),
-    KEY `idx_doc_dimension6`
-(
+    KEY                 `idx_doc_dimension6` (
     `dimension6Value`
 ),
     CONSTRAINT `ck_doc_business_owner` CHECK
-(
-(
-    `sourceModule`
-    IS
-    NULL
-    AND
-    `businessType`
-    IS
-    NULL
-    AND
-    `businessId`
-    IS
-    NULL
-    AND
-    `businessVersionId`
-    IS
-    NULL
-)
-    OR
-(
-    `sourceModule`
-    IS
-    NOT
-    NULL
-    AND
-    `businessType`
-    IS
-    NOT
-    NULL
-    AND
-    `businessId`
-    IS
-    NOT
-    NULL
-)
-    ),
+        (
+        (
+            `sourceModule` IS NULL
+                AND
+            `businessType` IS NULL
+                AND
+            `businessId` IS NULL
+                AND
+            `businessVersionId` IS NULL
+            )
+            OR
+        (
+            `sourceModule` IS NOT NULL
+                AND
+            `businessType` IS NOT NULL
+                AND
+            `businessId` IS NOT NULL
+            )
+        ),
     CONSTRAINT `fk_doc_department` FOREIGN KEY
-(
-    `departmentId`
-) REFERENCES `sys_department`
-(
-    `id`
-) ON DELETE RESTRICT,
+        (
+         `departmentId`
+            ) REFERENCES `sys_department`
+            (
+             `id`
+                ) ON DELETE RESTRICT,
     CONSTRAINT `fk_doc_product` FOREIGN KEY
-(
-    `productId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT
-    );
+        (
+         `productId`
+            ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT
+);
 
-CREATE TABLE IF NOT EXISTS `doc_document_version`
+CREATE TABLE `doc_document_version`
 (
     `id`
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                              BIGINT
+                                           NOT
+                                               NULL
+        AUTO_INCREMENT,
     `documentId`
-    BIGINT
-    NOT
-    NULL,
+                              BIGINT
+                                           NOT
+                                               NULL,
     `versionDate`
-    DATE
-    DEFAULT
-    NULL,
+                              DATE
+                                          DEFAULT
+                                              NULL,
     `dailySequence`
-    INT
-    DEFAULT
-    NULL,
+                              INT
+                                          DEFAULT
+                                              NULL,
     `originalFileName`
-    VARCHAR
-(
-    255
-) NOT NULL,
-    `contentType` VARCHAR
-(
-    128
-) NOT NULL,
-    `sizeBytes` BIGINT NOT NULL,
-    `storageKey` VARCHAR
-(
-    255
-) NOT NULL,
-    `status` VARCHAR
-(
-    16
-) NOT NULL,
-    `createdBy` INT NOT NULL,
-    `createdAt` DATETIME
-(
+                              VARCHAR(255) NOT NULL,
+    `contentType`             VARCHAR(128) NOT NULL,
+    `sizeBytes`               BIGINT       NOT NULL,
+    `storageKey`              VARCHAR(255) NOT NULL,
+    `status`                  VARCHAR(16)  NOT NULL,
+    `createdBy`               INT          NOT NULL,
+    `createdAt`               DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
     3
 ),
-    `updatedAt` DATETIME
-(
+    `updatedAt`               DATETIME (
     3
 ) NOT NULL DEFAULT CURRENT_TIMESTAMP
 (
     3
 ),
-    `cleanupAuditOperationId` VARCHAR
-(
-    36
-) DEFAULT NULL,
+    `cleanupAuditOperationId` VARCHAR(36) DEFAULT NULL,
     PRIMARY KEY
-(
-    `id`
-),
+        (
+         `id`
+            ),
     UNIQUE KEY `uk_doc_version_document_id`
-(
-    `documentId`,
-    `id`
-),
+        (
+        `documentId`,
+        `id`
+        ),
     UNIQUE KEY `uk_doc_version_daily_sequence`
-(
-    `documentId`,
-    `versionDate`,
-    `dailySequence`
-),
+        (
+        `documentId`,
+        `versionDate`,
+        `dailySequence`
+        ),
     UNIQUE KEY `uk_doc_version_storage`
-(
-    `storageKey`
-),
-    KEY `idx_doc_version_cleanup`
-(
+        (
+        `storageKey`
+        ),
+    KEY                       `idx_doc_version_cleanup` (
     `status`,
     `updatedAt`,
     `id`
 ),
     CONSTRAINT `ck_doc_version_size` CHECK
-(
-    `sizeBytes`
-    >=
-    0
-),
+        (
+        `sizeBytes`
+            >=
+        0
+        ),
     CONSTRAINT `ck_doc_version_status` CHECK
-(
-    `status`
-    IN
-(
-    'UPLOADING',
-    'READY',
-    'FAILED',
-    'DELETE_PENDING',
-    'DELETED'
-)),
+        (
+        `status`
+            IN
+        (
+         'UPLOADING',
+         'READY',
+         'FAILED',
+         'DELETE_PENDING',
+         'DELETED'
+            )),
     CONSTRAINT `ck_doc_version_sequence` CHECK
-(
-(
-    `versionDate`
-    IS
-    NULL
-    AND
-    `dailySequence`
-    IS
-    NULL
-)
-    OR
-(
-    `versionDate`
-    IS
-    NOT
-    NULL
-    AND
-    `dailySequence`
-    IS
-    NOT
-    NULL
-    AND
-    `dailySequence` >
-    0
-)
-    ),
+        (
+        (
+            `versionDate` IS NULL
+                AND
+            `dailySequence` IS NULL
+            )
+            OR
+        (
+            `versionDate` IS NOT NULL
+                AND
+            `dailySequence` IS NOT NULL
+                AND
+            `dailySequence` >
+            0
+            )
+        ),
     CONSTRAINT `ck_doc_version_ready_sequence` CHECK
-(
-    `status`
-    <>
-    'READY'
-    OR
-    `versionDate`
-    IS
-    NOT
-    NULL
-),
+        (
+        `status`
+            <>
+        'READY'
+            OR
+        `versionDate` IS NOT NULL
+        ),
     CONSTRAINT `fk_doc_version_document` FOREIGN KEY
-(
-    `documentId`
-) REFERENCES `doc_document`
-(
-    `id`
-) ON DELETE RESTRICT
-    );
+        (
+         `documentId`
+            ) REFERENCES `doc_document`
+            (
+             `id`
+                ) ON DELETE RESTRICT
+);
 
 ALTER TABLE `doc_document`
     ADD CONSTRAINT `fk_doc_pinned_version` FOREIGN KEY (`id`, `businessVersionId`)
@@ -3359,361 +3151,269 @@ WHERE p.code = 'Workbench'
   AND NOT EXISTS (SELECT 1 FROM `permission` WHERE code = 'WorkflowCatalog');
 
 -- 邮件配置、模板和发送历史。历史引用使用限制删除的外键。
-CREATE TABLE IF NOT EXISTS `sys_mail_account`
+CREATE TABLE `sys_mail_account`
 (
     `id`
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                           BIGINT
+                                        NOT
+                                            NULL
+        AUTO_INCREMENT,
     `code`
-    VARCHAR
-(
-    64
-) NOT NULL,
-    `name` VARCHAR
-(
-    100
-) NOT NULL,
-    `provider` VARCHAR
-(
-    16
-) NOT NULL,
-    `mailboxAddress` VARCHAR
-(
-    254
-) NOT NULL,
-    `configJson` TEXT NOT NULL,
-    `credentialCiphertext` TEXT NOT NULL,
-    `enable` BOOLEAN NOT NULL DEFAULT TRUE,
-    `createdBy` BIGINT NOT NULL,
-    `createdAt` DATETIME
-(
+                           VARCHAR(64)  NOT NULL,
+    `name`                 VARCHAR(100) NOT NULL,
+    `provider`             VARCHAR(16)  NOT NULL,
+    `mailboxAddress`       VARCHAR(254) NOT NULL,
+    `configJson`           TEXT         NOT NULL,
+    `credentialCiphertext` TEXT         NOT NULL,
+    `enable`               BOOLEAN      NOT NULL DEFAULT TRUE,
+    `createdBy`            BIGINT       NOT NULL,
+    `createdAt`            DATETIME (
     3
 ) NOT NULL,
-    `updatedBy` BIGINT NOT NULL,
-    `updatedAt` DATETIME
-(
+    `updatedBy`            BIGINT       NOT NULL,
+    `updatedAt`            DATETIME (
     3
 ) NOT NULL,
     PRIMARY KEY
-(
-    `id`
-),
+        (
+         `id`
+            ),
     UNIQUE KEY `uk_mail_account_code`
-(
-    `code`
-),
+        (
+        `code`
+        ),
     CONSTRAINT `ck_mail_account_provider` CHECK
-(
-    `provider`
-    IN
-(
-    'IMAP_SMTP',
-    'GRAPH'
-))
-    );
+        (
+        `provider`
+            IN
+        (
+         'IMAP_SMTP',
+         'GRAPH'
+            ))
+);
 
-CREATE TABLE IF NOT EXISTS `sys_mail_template`
+CREATE TABLE `sys_mail_template`
 (
     `id`
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                      BIGINT
+                                   NOT
+                                       NULL
+        AUTO_INCREMENT,
     `code`
-    VARCHAR
-(
-    64
-) NOT NULL,
-    `name` VARCHAR
-(
-    100
-) NOT NULL,
-    `accountId` BIGINT NOT NULL,
-    `subjectTemplate` VARCHAR
-(
-    500
-) NOT NULL,
-    `bodyTemplate` TEXT NOT NULL,
-    `bodyFormat` VARCHAR
-(
-    16
-) NOT NULL DEFAULT 'MARKDOWN',
-    `sendMode` VARCHAR
-(
-    16
-) NOT NULL DEFAULT 'INDIVIDUAL',
-    `revision` INT NOT NULL DEFAULT 1,
-    `enable` BOOLEAN NOT NULL DEFAULT TRUE,
-    `createdBy` BIGINT NOT NULL,
-    `createdAt` DATETIME
-(
+                      VARCHAR(64)  NOT NULL,
+    `name`            VARCHAR(100) NOT NULL,
+    `accountId`       BIGINT       NOT NULL,
+    `subjectTemplate` VARCHAR(500) NOT NULL,
+    `bodyTemplate`    TEXT         NOT NULL,
+    `bodyFormat`      VARCHAR(16)  NOT NULL DEFAULT 'MARKDOWN',
+    `sendMode`        VARCHAR(16)  NOT NULL DEFAULT 'INDIVIDUAL',
+    `revision`        INT          NOT NULL DEFAULT 1,
+    `enable`          BOOLEAN      NOT NULL DEFAULT TRUE,
+    `createdBy`       BIGINT       NOT NULL,
+    `createdAt`       DATETIME (
     3
 ) NOT NULL,
-    `updatedBy` BIGINT NOT NULL,
-    `updatedAt` DATETIME
-(
+    `updatedBy`       BIGINT       NOT NULL,
+    `updatedAt`       DATETIME (
     3
 ) NOT NULL,
     PRIMARY KEY
-(
-    `id`
-),
+        (
+         `id`
+            ),
     UNIQUE KEY `uk_mail_template_code`
-(
-    `code`
-),
-    KEY `ix_mail_template_account`
-(
+        (
+        `code`
+        ),
+    KEY               `ix_mail_template_account` (
     `accountId`
 ),
     CONSTRAINT `fk_mail_template_account` FOREIGN KEY
-(
-    `accountId`
-) REFERENCES `sys_mail_account`
-(
-    `id`
-),
+        (
+         `accountId`
+            ) REFERENCES `sys_mail_account`
+            (
+             `id`
+                ),
     CONSTRAINT `ck_mail_template_format` CHECK
-(
-    `bodyFormat` =
-    'MARKDOWN'
-),
+        (
+        `bodyFormat` =
+        'MARKDOWN'
+        ),
     CONSTRAINT `ck_mail_template_send_mode` CHECK
-(
-    `sendMode`
-    IN
-(
-    'INDIVIDUAL',
-    'TOGETHER'
-))
-    );
+        (
+        `sendMode`
+            IN
+        (
+         'INDIVIDUAL',
+         'TOGETHER'
+            ))
+);
 
-CREATE TABLE IF NOT EXISTS `sys_mail_send_log`
+CREATE TABLE `sys_mail_send_log`
 (
     `id`
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                       BIGINT
+                                    NOT
+                                        NULL
+        AUTO_INCREMENT,
     `accountId`
-    BIGINT
-    NOT
-    NULL,
+                       BIGINT
+                                    NOT
+                                        NULL,
     `templateId`
-    BIGINT
-    NOT
-    NULL,
+                       BIGINT
+                                    NOT
+                                        NULL,
     `accountCode`
-    VARCHAR
-(
-    64
-) NOT NULL,
-    `templateCode` VARCHAR
-(
-    64
-) NOT NULL,
-    `templateRevision` INT NOT NULL,
-    `senderAddress` VARCHAR
-(
-    254
-) NOT NULL,
-    `provider` VARCHAR
-(
-    16
-) NOT NULL,
-    `sendMode` VARCHAR
-(
-    16
-) NOT NULL,
-    `callerKey` VARCHAR
-(
-    128
-) NOT NULL,
-    `requestId` VARCHAR
-(
-    64
-) NOT NULL,
-    `idempotencyKey` VARCHAR
-(
-    200
-),
-    `requestDigest` CHAR
-(
-    64
-),
-    `recipientCount` INT NOT NULL,
-    `status` VARCHAR
-(
-    16
-) NOT NULL,
-    `createdAt` DATETIME
-(
+                       VARCHAR(64)  NOT NULL,
+    `templateCode`     VARCHAR(64)  NOT NULL,
+    `templateRevision` INT          NOT NULL,
+    `senderAddress`    VARCHAR(254) NOT NULL,
+    `provider`         VARCHAR(16)  NOT NULL,
+    `sendMode`         VARCHAR(16)  NOT NULL,
+    `callerKey`        VARCHAR(128) NOT NULL,
+    `requestId`        VARCHAR(64)  NOT NULL,
+    `idempotencyKey`   VARCHAR(200),
+    `requestDigest`    CHAR(64),
+    `recipientCount`   INT          NOT NULL,
+    `status`           VARCHAR(16)  NOT NULL,
+    `createdAt`        DATETIME (
     3
 ) NOT NULL,
-    `finishedAt` DATETIME
-(
+    `finishedAt`       DATETIME (
     3
 ),
     PRIMARY KEY
-(
-    `id`
-),
+        (
+         `id`
+            ),
     UNIQUE KEY `uk_mail_send_caller_key`
-(
-    `callerKey`,
-    `idempotencyKey`
-),
-    KEY `ix_mail_send_time`
-(
+        (
+        `callerKey`,
+        `idempotencyKey`
+        ),
+    KEY                `ix_mail_send_time` (
     `createdAt`,
     `id`
 ),
-    KEY `ix_mail_send_account_time`
-(
+    KEY                `ix_mail_send_account_time` (
     `accountId`,
     `createdAt`,
     `id`
 ),
-    KEY `ix_mail_send_template_time`
-(
+    KEY                `ix_mail_send_template_time` (
     `templateId`,
     `createdAt`,
     `id`
 ),
-    KEY `ix_mail_send_status_time`
-(
+    KEY                `ix_mail_send_status_time` (
     `status`,
     `createdAt`,
     `id`
 ),
     CONSTRAINT `fk_mail_send_account` FOREIGN KEY
-(
-    `accountId`
-) REFERENCES `sys_mail_account`
-(
-    `id`
-),
+        (
+         `accountId`
+            ) REFERENCES `sys_mail_account`
+            (
+             `id`
+                ),
     CONSTRAINT `fk_mail_send_template` FOREIGN KEY
-(
-    `templateId`
-) REFERENCES `sys_mail_template`
-(
-    `id`
-),
+        (
+         `templateId`
+            ) REFERENCES `sys_mail_template`
+            (
+             `id`
+                ),
     CONSTRAINT `ck_mail_send_idempotency` CHECK
-(
-(
-    `idempotencyKey`
-    IS
-    NULL
-    AND
-    `requestDigest`
-    IS
-    NULL
-)
-    OR
-(
-    `idempotencyKey`
-    IS
-    NOT
-    NULL
-    AND
-    `requestDigest`
-    IS
-    NOT
-    NULL
-)),
+        (
+        (
+            `idempotencyKey` IS NULL
+                AND
+            `requestDigest` IS NULL
+            )
+            OR
+        (
+            `idempotencyKey` IS NOT NULL
+                AND
+            `requestDigest` IS NOT NULL
+            )),
     CONSTRAINT `ck_mail_send_status` CHECK
-(
-    `status`
-    IN
-(
-    'PENDING',
-    'PROCESSING',
-    'ACCEPTED',
-    'PARTIAL',
-    'FAILED',
-    'UNKNOWN'
-))
-    );
+        (
+        `status`
+            IN
+        (
+         'PENDING',
+         'PROCESSING',
+         'ACCEPTED',
+         'PARTIAL',
+         'FAILED',
+         'UNKNOWN'
+            ))
+);
 
-CREATE TABLE IF NOT EXISTS `sys_mail_send_detail`
+CREATE TABLE `sys_mail_send_detail`
 (
     `id`
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                        BIGINT
+                                    NOT
+                                        NULL
+        AUTO_INCREMENT,
     `sendLogId`
-    BIGINT
-    NOT
-    NULL,
+                        BIGINT
+                                    NOT
+                                        NULL,
     `sequenceNo`
-    INT
-    NOT
-    NULL,
+                        INT
+                                    NOT
+                                        NULL,
     `recipientsJson`
-    TEXT
-    NOT
-    NULL,
+                        TEXT
+                                    NOT
+                                        NULL,
     `recipientResultsJson`
-    TEXT,
+                        TEXT,
     `status`
-    VARCHAR
-(
-    16
-) NOT NULL,
-    `providerRequestId` VARCHAR
-(
-    200
-),
-    `errorCode` VARCHAR
-(
-    64
-),
-    `errorMessage` VARCHAR
-(
-    500
-),
-    `startedAt` DATETIME
-(
+                        VARCHAR(16) NOT NULL,
+    `providerRequestId` VARCHAR(200),
+    `errorCode`         VARCHAR(64),
+    `errorMessage`      VARCHAR(500),
+    `startedAt`         DATETIME (
     3
 ),
-    `finishedAt` DATETIME
-(
+    `finishedAt`        DATETIME (
     3
 ),
     PRIMARY KEY
-(
-    `id`
-),
+        (
+         `id`
+            ),
     UNIQUE KEY `uk_mail_send_detail_sequence`
-(
-    `sendLogId`,
-    `sequenceNo`
-),
+        (
+        `sendLogId`,
+        `sequenceNo`
+        ),
     CONSTRAINT `fk_mail_detail_send` FOREIGN KEY
-(
-    `sendLogId`
-) REFERENCES `sys_mail_send_log`
-(
-    `id`
-),
+        (
+         `sendLogId`
+            ) REFERENCES `sys_mail_send_log`
+            (
+             `id`
+                ),
     CONSTRAINT `ck_mail_detail_status` CHECK
-(
-    `status`
-    IN
-(
-    'PENDING',
-    'PROCESSING',
-    'ACCEPTED',
-    'PARTIAL',
-    'FAILED',
-    'UNKNOWN'
-))
-    );
+        (
+        `status`
+            IN
+        (
+         'PENDING',
+         'PROCESSING',
+         'ACCEPTED',
+         'PARTIAL',
+         'FAILED',
+         'UNKNOWN'
+            ))
+);
 
 INSERT INTO `permission` (`name`, `nameEn`, `code`, `type`, `parentId`, `path`, `icon`, `component`, `show`, `enable`,
                           `order`)
@@ -3754,154 +3454,159 @@ FROM `permission` p
 WHERE p.code = 'MailMgt'
   AND NOT EXISTS (SELECT 1 FROM `permission` existing WHERE existing.code = resources.code);
 
--- 通知群组与场景绑定。依赖组织架构、英文菜单名称和操作审计迁移。
+-- 通知群组与场景绑定
 -- H2 的 VARCHAR 长度按 UTF-16 计，补充字符的业务长度上限由 Service 按码点校验。
-CREATE TABLE IF NOT EXISTS sys_notification_group
+CREATE TABLE sys_notification_group
 (
     id
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                BIGINT
+                             NOT
+                                 NULL
+        AUTO_INCREMENT,
     name
-    VARCHAR
-(
-    200
-) NOT NULL,
-    description VARCHAR
-(
-    1000
-) NULL,
-    enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    version BIGINT NOT NULL DEFAULT 0,
-    created_by INT NOT NULL,
-    updated_by INT NOT NULL,
-    created_at DATETIME
-(
+                VARCHAR(200) NOT NULL,
+    description VARCHAR(1000) NULL,
+    enabled     BOOLEAN      NOT NULL DEFAULT TRUE,
+    version     BIGINT       NOT NULL DEFAULT 0,
+    created_by  INT          NOT NULL,
+    updated_by  INT          NOT NULL,
+    created_at  DATETIME (
     6
 ) NOT NULL,
-    updated_at DATETIME
-(
+    updated_at  DATETIME (
     6
 ) NOT NULL,
     PRIMARY KEY
-(
-    id
-),
+        (
+         id
+            ),
     CONSTRAINT uk_notification_group_name UNIQUE
-(
-    name
-),
+        (
+         name
+            ),
     CONSTRAINT ck_notification_group_version CHECK
-(
-    version
-    >=
-    0
-),
-    INDEX idx_notification_group_enabled
-(
+        (
+        version
+            >=
+        0
+        ),
+    INDEX       idx_notification_group_enabled (
     enabled,
     id
 )
-    );
+);
 
-CREATE TABLE IF NOT EXISTS sys_notification_group_user
+CREATE TABLE sys_notification_group_user
 (
     group_id
-    BIGINT
-    NOT
-    NULL,
+        BIGINT
+        NOT
+            NULL,
     user_id
-    INT
-    NOT
-    NULL,
+        INT
+        NOT
+            NULL,
     PRIMARY
-    KEY
-(
-    group_id,
-    user_id
-),
+        KEY
+        (
+         group_id,
+         user_id
+            ),
     CONSTRAINT fk_notification_group_user_group FOREIGN KEY
-(
-    group_id
-)
-    REFERENCES sys_notification_group
-(
-    id
-) ON DELETE RESTRICT,
+        (
+         group_id
+            )
+        REFERENCES sys_notification_group
+            (
+             id
+                ) ON DELETE RESTRICT,
     CONSTRAINT ck_notification_group_user_id CHECK
-(
-    user_id >
-    0
-)
-    );
+        (
+        user_id >
+        0
+        )
+);
 
-CREATE TABLE IF NOT EXISTS sys_notification_group_department
+CREATE TABLE sys_notification_group_department
 (
     group_id
-    BIGINT
-    NOT
-    NULL,
+          BIGINT
+        NOT
+            NULL,
     department_id
-    BIGINT
-    NOT
-    NULL,
+          BIGINT
+        NOT
+            NULL,
     include_descendants
-    BOOLEAN
-    NOT
-    NULL
-    DEFAULT
-    FALSE,
+          BOOLEAN
+        NOT
+            NULL
+        DEFAULT
+            FALSE,
     PRIMARY
-    KEY
-(
-    group_id,
-    department_id
-),
+        KEY
+        (
+         group_id,
+         department_id
+            ),
     CONSTRAINT fk_notification_group_department_group FOREIGN KEY
-(
-    group_id
-)
-    REFERENCES sys_notification_group
-(
-    id
-) ON DELETE RESTRICT,
+        (
+         group_id
+            )
+        REFERENCES sys_notification_group
+            (
+             id
+                ) ON DELETE RESTRICT,
     CONSTRAINT fk_notification_group_department_department FOREIGN KEY
-(
-    department_id
-)
-    REFERENCES sys_department
-(
-    id
-) ON DELETE RESTRICT,
-    INDEX idx_notification_group_department_reverse
-(
+        (
+         department_id
+            )
+        REFERENCES sys_department
+            (
+             id
+                ) ON DELETE RESTRICT,
+    INDEX idx_notification_group_department_reverse (
     department_id,
     group_id
 )
-    );
+);
 
-CREATE TABLE IF NOT EXISTS sys_notification_scene
+CREATE TABLE sys_notification_scene COMMENT '通知场景'
 (
     scene_code
     VARCHAR
 (
     64
-) NOT NULL,
+) NOT NULL COMMENT '通知场景编码',
     name_cn VARCHAR
 (
     100
-) NOT NULL,
+) NOT NULL COMMENT '场景中文名称',
     name_en VARCHAR
 (
     100
-) NULL,
-    version BIGINT NOT NULL DEFAULT 0,
-    updated_by INT NULL,
+) NULL COMMENT '场景英文名称',
+    version BIGINT NOT NULL DEFAULT 0 COMMENT '场景配置版本',
+    updated_by INT NULL COMMENT '最后修改人用户 ID，系统初始化时为空',
     updated_at DATETIME
 (
     6
-) NOT NULL,
+) NOT NULL COMMENT '最后修改时间',
+    scene_type VARCHAR
+(
+    24
+) NOT NULL DEFAULT 'BUSINESS' COMMENT '场景类型：业务、流程内置或流程扩展',
+    enabled BOOLEAN NOT NULL DEFAULT TRUE COMMENT '是否启用通知',
+    activation_version BIGINT NOT NULL DEFAULT 0 COMMENT '场景最近一次启用时的配置版本',
+    in_app_title_template VARCHAR
+(
+    400
+) NULL COMMENT '站内信标题模板',
+    in_app_summary_template VARCHAR
+(
+    2000
+) NULL COMMENT '站内信摘要模板',
+    mail_template_id BIGINT NULL COMMENT '邮件模板 ID，未关联时为空',
     PRIMARY KEY
 (
     scene_code
@@ -3911,44 +3616,89 @@ CREATE TABLE IF NOT EXISTS sys_notification_scene
     version
     >=
     0
-)
-    );
-
-CREATE TABLE IF NOT EXISTS sys_notification_scene_group
-(
-    scene_code
-    VARCHAR
-(
-    64
-) NOT NULL,
-    group_id BIGINT NOT NULL,
-    PRIMARY KEY
-(
-    scene_code,
-    group_id
 ),
-    CONSTRAINT fk_notification_scene_group_scene FOREIGN KEY
+    CONSTRAINT ck_wf_ns_type CHECK
 (
-    scene_code
+    scene_type
+    IN
+(
+    'BUSINESS',
+    'WORKFLOW_SYSTEM',
+    'WORKFLOW_EXTRA'
+)),
+    CONSTRAINT ck_wf_ns_activation CHECK
+(
+    activation_version
+    >=
+    0
+    AND
+    activation_version
+    <=
+    version
+),
+    CONSTRAINT ck_wf_ns_config CHECK
+(
+(
+    scene_type
+    <>
+    'WORKFLOW_SYSTEM'
+    OR
+    enabled =
+    TRUE
 )
-    REFERENCES sys_notification_scene
+    AND
 (
-    scene_code
-) ON DELETE RESTRICT,
-    CONSTRAINT fk_notification_scene_group_group FOREIGN KEY
-(
-    group_id
+    scene_type
+    <>
+    'WORKFLOW_EXTRA'
+    OR
+    in_app_title_template
+    IS
+    NOT
+    NULL
 )
-    REFERENCES sys_notification_group
+    ),
+    CONSTRAINT fk_wf_ns_mail_template FOREIGN KEY
+(
+    mail_template_id
+) REFERENCES sys_mail_template
 (
     id
-) ON DELETE RESTRICT,
-    INDEX idx_notification_scene_group_reverse
+)
+    );
+CREATE INDEX idx_wf_ns_scene_type ON sys_notification_scene (scene_type, enabled, scene_code);
+
+CREATE TABLE sys_notification_scene_group
 (
+    scene_code
+             VARCHAR(64) NOT NULL,
+    group_id BIGINT      NOT NULL,
+    PRIMARY KEY
+        (
+         scene_code,
+         group_id
+            ),
+    CONSTRAINT fk_notification_scene_group_scene FOREIGN KEY
+        (
+         scene_code
+            )
+        REFERENCES sys_notification_scene
+            (
+             scene_code
+                ) ON DELETE RESTRICT,
+    CONSTRAINT fk_notification_scene_group_group FOREIGN KEY
+        (
+         group_id
+            )
+        REFERENCES sys_notification_group
+            (
+             id
+                ) ON DELETE RESTRICT,
+    INDEX    idx_notification_scene_group_reverse (
     group_id,
     scene_code
 )
-    );
+);
 
 INSERT INTO `permission` (`name`, `nameEn`, `code`, `type`, `parentId`, `path`, `icon`, `component`, `show`, `enable`,
                           `order`)
@@ -3987,60 +3737,7 @@ WHERE p.code = 'NotificationGroupView'
   AND NOT EXISTS (SELECT 1 FROM `permission` existing WHERE existing.code = resources.code);
 
 -- H2 VARCHAR 按 UTF-16 计宽，标题及摘要由应用按 Unicode 码点验证。
--- 一次性增量，依赖新版流程、通知群组、邮件及操作审计表已就绪。
--- wf_node_instance 和 sys_notification_scene 的列扩展应与本文件的新表一起交付。
--- 执行前核对预置编码 workflow.task.assigned、workflow.task.returned 未被其他业务占用。
-
-ALTER TABLE sys_notification_scene
-    ADD COLUMN scene_type VARCHAR(24) NOT NULL DEFAULT 'BUSINESS';
-ALTER TABLE sys_notification_scene
-    ADD COLUMN enabled BOOLEAN NOT NULL DEFAULT TRUE;
-ALTER TABLE sys_notification_scene
-    ADD COLUMN activation_version BIGINT NOT NULL DEFAULT 0;
-ALTER TABLE sys_notification_scene
-    ADD COLUMN in_app_title_template VARCHAR(400) NULL;
-ALTER TABLE sys_notification_scene
-    ADD COLUMN in_app_summary_template VARCHAR(2000) NULL;
-ALTER TABLE sys_notification_scene
-    ADD COLUMN mail_template_id BIGINT NULL;
-ALTER TABLE sys_notification_scene
-    ADD CONSTRAINT ck_wf_ns_type CHECK (scene_type IN ('BUSINESS', 'WORKFLOW_SYSTEM', 'WORKFLOW_EXTRA'));
-ALTER TABLE sys_notification_scene
-    ADD CONSTRAINT ck_wf_ns_activation CHECK (activation_version >= 0 AND activation_version <= version);
-ALTER TABLE sys_notification_scene
-    ADD CONSTRAINT ck_wf_ns_config CHECK (
-        (scene_type <> 'WORKFLOW_SYSTEM' OR enabled = TRUE)
-            AND (scene_type <> 'WORKFLOW_EXTRA' OR in_app_title_template IS NOT NULL)
-        );
-ALTER TABLE sys_notification_scene
-    ADD CONSTRAINT fk_wf_ns_mail_template FOREIGN KEY (mail_template_id) REFERENCES sys_mail_template (id);
-CREATE INDEX idx_wf_ns_scene_type ON sys_notification_scene (scene_type, enabled, scene_code);
-
-ALTER TABLE wf_node_instance
-    ADD COLUMN assignmentReason VARCHAR(16) NOT NULL DEFAULT 'NORMAL';
-ALTER TABLE wf_node_instance
-    ADD CONSTRAINT ck_wf_node_assign_reason CHECK (assignmentReason IN ('NORMAL', 'RETURNED'));
-
--- 对升级前尚在待分派的轮次，用同一根轮次最近一次激活事件还原返工原因。
--- 对应子节点和根节点均处理，正常推进和收回不会被误标为返工。
-CREATE LOCAL TEMPORARY TABLE tmp_wf_notification_activation AS
-SELECT pending.id AS node_id, MAX(e.id) AS event_id
-FROM wf_node_instance pending
-         JOIN wf_node_instance target ON target.flowInstanceId = pending.flowInstanceId
-    AND COALESCE(target.parentNodeInstanceId, target.id) = COALESCE(pending.parentNodeInstanceId, pending.id)
-         JOIN wf_flow_event e ON e.toNodeInstanceId = target.id AND e.flowInstanceId = pending.flowInstanceId
-WHERE pending.status = 'WAITING_ASSIGNMENT'
-  AND e.eventType IN ('STARTED', 'ADVANCED', 'RETURNED', 'RECALLED')
-GROUP BY pending.id;
-
-UPDATE wf_node_instance
-SET assignmentReason = 'RETURNED'
-WHERE id IN (SELECT a.node_id
-             FROM tmp_wf_notification_activation a
-                      JOIN wf_flow_event e ON e.id = a.event_id
-             WHERE e.eventType = 'RETURNED');
-DROP TABLE tmp_wf_notification_activation;
-
+-- 流程通知与站内信
 CREATE TABLE sys_in_app_message
 (
     id                BIGINT       NOT NULL AUTO_INCREMENT,
@@ -4185,181 +3882,144 @@ WHERE p.code = 'NotificationGroupView'
   AND NOT EXISTS (SELECT 1 FROM `permission` existing WHERE existing.code = r.code);
 
 -- 机构档案、变更申请及相关配置。
-CREATE TABLE IF NOT EXISTS `biz_institution`
+CREATE TABLE `biz_institution`
 (
     `id`
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                          BIGINT
+                                       NOT
+                                           NULL
+        AUTO_INCREMENT,
     `code`
-    VARCHAR
-(
-    64
-) NOT NULL,
-    `nameZh` VARCHAR
-(
-    200
-) NOT NULL,
-    `nameEn` VARCHAR
-(
-    200
-) DEFAULT NULL,
-    `typeItemId` BIGINT NOT NULL,
-    `countryRegionItemId` BIGINT NOT NULL,
-    `registrationId` VARCHAR
-(
-    100
-) DEFAULT NULL,
-    `shortNameZh` VARCHAR
-(
-    100
-) DEFAULT NULL,
-    `shortNameEn` VARCHAR
-(
-    100
-) DEFAULT NULL,
-    `officeAddress` VARCHAR
-(
-    500
-) DEFAULT NULL,
-    `website` VARCHAR
-(
-    500
-) DEFAULT NULL,
-    `remark` VARCHAR
-(
-    1000
-) DEFAULT NULL,
-    `enabled` BOOLEAN NOT NULL DEFAULT TRUE,
-    `version` BIGINT NOT NULL DEFAULT 0,
-    `createdBy` INT NOT NULL,
-    `updatedBy` INT NOT NULL,
-    `createdAt` DATETIME
-(
+                          VARCHAR(64)  NOT NULL,
+    `nameZh`              VARCHAR(200) NOT NULL,
+    `nameEn`              VARCHAR(200)          DEFAULT NULL,
+    `typeItemId`          BIGINT       NOT NULL,
+    `countryRegionItemId` BIGINT       NOT NULL,
+    `registrationId`      VARCHAR(100)          DEFAULT NULL,
+    `shortNameZh`         VARCHAR(100)          DEFAULT NULL,
+    `shortNameEn`         VARCHAR(100)          DEFAULT NULL,
+    `officeAddress`       VARCHAR(500)          DEFAULT NULL,
+    `website`             VARCHAR(500)          DEFAULT NULL,
+    `remark`              VARCHAR(1000)         DEFAULT NULL,
+    `enabled`             BOOLEAN      NOT NULL DEFAULT TRUE,
+    `version`             BIGINT       NOT NULL DEFAULT 0,
+    `createdBy`           INT          NOT NULL,
+    `updatedBy`           INT          NOT NULL,
+    `createdAt`           DATETIME (
     3
 ) NOT NULL,
-    `updatedAt` DATETIME
-(
+    `updatedAt`           DATETIME (
     3
 ) NOT NULL,
     PRIMARY KEY
-(
-    `id`
-),
+        (
+         `id`
+            ),
     CONSTRAINT `uk_biz_institution_code` UNIQUE
-(
-    `code`
-),
+        (
+         `code`
+            ),
     CONSTRAINT `ck_biz_institution_version` CHECK
-(
-    `version`
-    >=
-    0
-),
-    KEY `idx_biz_institution_type`
-(
+        (
+        `version`
+            >=
+        0
+        ),
+    KEY                   `idx_biz_institution_type` (
     `typeItemId`,
     `id`
 ),
-    KEY `idx_biz_institution_country_region`
-(
+    KEY                   `idx_biz_institution_country_region` (
     `countryRegionItemId`,
     `id`
 ),
-    KEY `idx_biz_institution_enabled`
-(
+    KEY                   `idx_biz_institution_enabled` (
     `enabled`,
     `id`
 ),
     CONSTRAINT `fk_biz_institution_type_item`
-    FOREIGN KEY
-(
-    `typeItemId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT,
+        FOREIGN KEY
+            (
+             `typeItemId`
+                ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT,
     CONSTRAINT `fk_biz_institution_country_region_item`
-    FOREIGN KEY
-(
-    `countryRegionItemId`
-) REFERENCES `sys_param_item`
-(
-    `id`
-) ON DELETE RESTRICT
-    );
+        FOREIGN KEY
+            (
+             `countryRegionItemId`
+                ) REFERENCES `sys_param_item`
+            (
+             `id`
+                ) ON DELETE RESTRICT
+);
 
-CREATE TABLE IF NOT EXISTS `biz_institution_change`
+CREATE TABLE `biz_institution_change`
 (
     `id`
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                    BIGINT
+                                NOT
+                                    NULL
+        AUTO_INCREMENT,
     `institutionId`
-    BIGINT
-    NOT
-    NULL,
+                    BIGINT
+                                NOT
+                                    NULL,
     `flowInstanceId`
-    BIGINT
-    DEFAULT
-    NULL,
+                    BIGINT
+                           DEFAULT
+                               NULL,
     `baseValues`
-    CLOB
-    NOT
-    NULL,
+                    CLOB
+                                NOT
+                                    NULL,
     `status`
-    VARCHAR
-(
-    16
-) NOT NULL,
+                    VARCHAR(16) NOT NULL,
     `resultEventId` BIGINT DEFAULT NULL,
-    `resolvedAt` DATETIME
-(
+    `resolvedAt`    DATETIME (
     3
 ) DEFAULT NULL,
     PRIMARY KEY
-(
-    `id`
-),
+        (
+         `id`
+            ),
     CONSTRAINT `uk_biz_institution_change_flow` UNIQUE
-(
-    `flowInstanceId`
-),
-    KEY `idx_biz_institution_change_history`
-(
+        (
+         `flowInstanceId`
+            ),
+    KEY             `idx_biz_institution_change_history` (
     `institutionId`,
     `status`,
     `id`
 ),
     CONSTRAINT `ck_biz_institution_change_status` CHECK
-(
-    `status`
-    IN
-(
-    'PENDING',
-    'APPLIED',
-    'CONFLICT',
-    'CANCELLED'
-)),
+        (
+        `status`
+            IN
+        (
+         'PENDING',
+         'APPLIED',
+         'CONFLICT',
+         'CANCELLED'
+            )),
     CONSTRAINT `fk_biz_institution_change_institution`
-    FOREIGN KEY
-(
-    `institutionId`
-) REFERENCES `biz_institution`
-(
-    `id`
-) ON DELETE RESTRICT,
+        FOREIGN KEY
+            (
+             `institutionId`
+                ) REFERENCES `biz_institution`
+            (
+             `id`
+                ) ON DELETE RESTRICT,
     CONSTRAINT `fk_biz_institution_change_flow`
-    FOREIGN KEY
-(
-    `flowInstanceId`
-) REFERENCES `wf_instance`
-(
-    `id`
-) ON DELETE RESTRICT
-    );
+        FOREIGN KEY
+            (
+             `flowInstanceId`
+                ) REFERENCES `wf_instance`
+            (
+             `id`
+                ) ON DELETE RESTRICT
+);
 
 INSERT INTO `sys_param_group` (`code`, `name`, `nameEn`)
 SELECT seed.code, seed.name, seed.nameEn
@@ -4581,88 +4241,62 @@ WHERE p.code = 'InstitutionView'
   AND NOT EXISTS (SELECT 1 FROM `permission` existing WHERE existing.code = seed.code);
 
 -- 开放 API 配置、凭据版本和调用记录。
-CREATE TABLE IF NOT EXISTS sys_open_api_endpoint
+CREATE TABLE sys_open_api_endpoint
 (
     id
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                    BIGINT
+                                 NOT
+                                     NULL
+        AUTO_INCREMENT,
     endpoint_code
-    VARCHAR
-(
-    96
-) NOT NULL,
-    module_code VARCHAR
-(
-    64
-) NOT NULL,
-    display_name VARCHAR
-(
-    128
-) NOT NULL,
-    http_method VARCHAR
-(
-    8
-) NOT NULL,
-    path_template VARCHAR
-(
-    256
-) NOT NULL,
-    api_version VARCHAR
-(
-    16
-) NOT NULL,
-    data_scope_type VARCHAR
-(
-    32
-) NOT NULL,
-    status VARCHAR
-(
-    16
-) NOT NULL DEFAULT 'REGISTERED',
-    version BIGINT NOT NULL DEFAULT 0,
-    created_at DATETIME
-(
+                    VARCHAR(96)  NOT NULL,
+    module_code     VARCHAR(64)  NOT NULL,
+    display_name    VARCHAR(128) NOT NULL,
+    http_method     VARCHAR(8)   NOT NULL,
+    path_template   VARCHAR(256) NOT NULL,
+    api_version     VARCHAR(16)  NOT NULL,
+    data_scope_type VARCHAR(32)  NOT NULL,
+    status          VARCHAR(16)  NOT NULL DEFAULT 'REGISTERED',
+    version         BIGINT       NOT NULL DEFAULT 0,
+    created_at      DATETIME (
     3
 ) NOT NULL,
-    updated_at DATETIME
-(
+    updated_at      DATETIME (
     3
 ) NOT NULL,
-    created_by INT NULL,
-    updated_by INT NULL,
+    created_by      INT NULL,
+    updated_by      INT NULL,
     PRIMARY KEY
-(
-    id
-),
+        (
+         id
+            ),
     CONSTRAINT uk_open_api_endpoint_code UNIQUE
-(
-    endpoint_code
-),
+        (
+         endpoint_code
+            ),
     CONSTRAINT uk_open_api_endpoint_route UNIQUE
-(
-    http_method,
-    path_template
-),
+        (
+         http_method,
+         path_template
+            ),
     CONSTRAINT ck_open_api_endpoint_status CHECK
-(
-    status
-    IN
-(
-    'REGISTERED',
-    'PUBLISHED',
-    'OFFLINE'
-)),
+        (
+        status
+            IN
+        (
+         'REGISTERED',
+         'PUBLISHED',
+         'OFFLINE'
+            )),
     CONSTRAINT ck_open_api_endpoint_version CHECK
-(
-    version
-    >=
-    0
-)
-    );
+        (
+        version
+            >=
+        0
+        )
+);
 
-CREATE TABLE IF NOT EXISTS sys_open_api_read_mapping COMMENT '只读开放接口来源映射及公开契约'
+CREATE TABLE sys_open_api_read_mapping COMMENT '只读开放接口来源映射及公开契约'
 (
     endpoint_id
     BIGINT
@@ -4694,349 +4328,280 @@ CREATE TABLE IF NOT EXISTS sys_open_api_read_mapping COMMENT '只读开放接口
 ) ON DELETE RESTRICT
     );
 
-CREATE TABLE IF NOT EXISTS sys_open_api_app
+CREATE TABLE sys_open_api_app
 (
     id
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                              BIGINT
+                                           NOT
+                                               NULL
+        AUTO_INCREMENT,
     client_id
-    VARCHAR
-(
-    64
-) NOT NULL,
-    name VARCHAR
-(
-    128
-) NOT NULL,
-    environment VARCHAR
-(
-    32
-) NOT NULL,
-    description VARCHAR
-(
-    512
-) NULL,
-    owner_user_id INT NULL,
-    enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    token_revision BIGINT NOT NULL DEFAULT 0,
-    rate_limit_count INT NOT NULL,
-    rate_limit_window_seconds INT NOT NULL,
-    version BIGINT NOT NULL DEFAULT 0,
-    created_at DATETIME
-(
+                              VARCHAR(64)  NOT NULL,
+    name                      VARCHAR(128) NOT NULL,
+    environment               VARCHAR(32)  NOT NULL,
+    description               VARCHAR(512) NULL,
+    owner_user_id             INT NULL,
+    enabled                   BOOLEAN      NOT NULL DEFAULT TRUE,
+    token_revision            BIGINT       NOT NULL DEFAULT 0,
+    rate_limit_count          INT          NOT NULL,
+    rate_limit_window_seconds INT          NOT NULL,
+    version                   BIGINT       NOT NULL DEFAULT 0,
+    created_at                DATETIME (
     3
 ) NOT NULL,
-    updated_at DATETIME
-(
+    updated_at                DATETIME (
     3
 ) NOT NULL,
-    created_by INT NULL,
-    updated_by INT NULL,
+    created_by                INT NULL,
+    updated_by                INT NULL,
     PRIMARY KEY
-(
-    id
-),
+        (
+         id
+            ),
     CONSTRAINT uk_open_api_app_client_id UNIQUE
-(
-    client_id
-),
+        (
+         client_id
+            ),
     CONSTRAINT ck_open_api_app_quota CHECK
-(
-    rate_limit_count >
-    0
-    AND
-    rate_limit_window_seconds >
-    0
-),
+        (
+        rate_limit_count >
+        0
+            AND
+        rate_limit_window_seconds >
+        0
+        ),
     CONSTRAINT ck_open_api_app_version CHECK
-(
-    version
-    >=
-    0
-    AND
-    token_revision
-    >=
-    0
-)
-    );
+        (
+        version
+            >=
+        0
+            AND
+        token_revision
+            >=
+        0
+        )
+);
 
-CREATE TABLE IF NOT EXISTS sys_open_api_app_grant
+CREATE TABLE sys_open_api_app_grant
 (
     app_id
-    BIGINT
-    NOT
-    NULL,
+                              BIGINT
+                                          NOT
+                                              NULL,
     endpoint_id
-    BIGINT
-    NOT
-    NULL,
+                              BIGINT
+                                          NOT
+                                              NULL,
     status
-    VARCHAR
-(
-    16
-) NOT NULL,
-    data_scope_mode VARCHAR
-(
-    16
-) NOT NULL,
-    data_scope_json CLOB NULL,
-    rate_limit_count INT NULL,
+                              VARCHAR(16) NOT NULL,
+    data_scope_mode           VARCHAR(16) NOT NULL,
+    data_scope_json           CLOB NULL,
+    rate_limit_count          INT NULL,
     rate_limit_window_seconds INT NULL,
-    version BIGINT NOT NULL DEFAULT 0,
-    created_at DATETIME
-(
+    version                   BIGINT      NOT NULL DEFAULT 0,
+    created_at                DATETIME (
     3
 ) NOT NULL,
-    updated_at DATETIME
-(
+    updated_at                DATETIME (
     3
 ) NOT NULL,
-    created_by INT NULL,
-    updated_by INT NULL,
+    created_by                INT NULL,
+    updated_by                INT NULL,
     PRIMARY KEY
-(
-    app_id,
-    endpoint_id
-),
+        (
+         app_id,
+         endpoint_id
+            ),
     CONSTRAINT fk_open_api_grant_app FOREIGN KEY
-(
-    app_id
-) REFERENCES sys_open_api_app
-(
-    id
-) ON DELETE RESTRICT,
+        (
+         app_id
+            ) REFERENCES sys_open_api_app
+            (
+             id
+                ) ON DELETE RESTRICT,
     CONSTRAINT fk_open_api_grant_endpoint FOREIGN KEY
-(
-    endpoint_id
-)
-    REFERENCES sys_open_api_endpoint
-(
-    id
-) ON DELETE RESTRICT,
+        (
+         endpoint_id
+            )
+        REFERENCES sys_open_api_endpoint
+            (
+             id
+                ) ON DELETE RESTRICT,
     CONSTRAINT ck_open_api_grant_status CHECK
-(
-    status
-    IN
-(
-    'GRANTED',
-    'REVOKED'
-)),
+        (
+        status
+            IN
+        (
+         'GRANTED',
+         'REVOKED'
+            )),
     CONSTRAINT ck_open_api_grant_scope CHECK
-(
-(
-    data_scope_mode =
-    'RESTRICTED'
-    AND
-    data_scope_json
-    IS
-    NOT
-    NULL
-)
-    OR
-(
-    data_scope_mode
-    IN
-(
-    'ALL',
-    'NOT_APPLICABLE'
-) AND data_scope_json IS NULL)),
+        (
+        (
+            data_scope_mode =
+            'RESTRICTED'
+                AND
+            data_scope_json IS NOT NULL
+            )
+            OR
+        (
+            data_scope_mode
+                IN
+            (
+             'ALL',
+             'NOT_APPLICABLE'
+                ) AND data_scope_json IS NULL)),
     CONSTRAINT ck_open_api_grant_quota CHECK
-(
-(
-    rate_limit_count
-    IS
-    NULL
-    AND
-    rate_limit_window_seconds
-    IS
-    NULL
-)
-    OR
-(
-    rate_limit_count
-    IS
-    NOT
-    NULL
-    AND
-    rate_limit_window_seconds
-    IS
-    NOT
-    NULL
-    AND
-    rate_limit_count >
-    0
-    AND
-    rate_limit_window_seconds >
-    0
-)),
+        (
+        (
+            rate_limit_count IS NULL
+                AND
+            rate_limit_window_seconds IS NULL
+            )
+            OR
+        (
+            rate_limit_count IS NOT NULL
+                AND
+            rate_limit_window_seconds IS NOT NULL
+                AND
+            rate_limit_count >
+            0
+                AND
+            rate_limit_window_seconds >
+            0
+            )),
     CONSTRAINT ck_open_api_grant_version CHECK
-(
-    version
-    >=
-    0
-),
-    INDEX idx_open_api_grant_endpoint
-(
+        (
+        version
+            >=
+        0
+        ),
+    INDEX                     idx_open_api_grant_endpoint (
     endpoint_id,
     status,
     app_id
 )
-    );
+);
 
-CREATE TABLE IF NOT EXISTS sys_open_api_app_secret
+CREATE TABLE sys_open_api_app_secret
 (
     id
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                      BIGINT
+                                   NOT
+                                       NULL
+        AUTO_INCREMENT,
     app_id
-    BIGINT
-    NOT
-    NULL,
+                      BIGINT
+                                   NOT
+                                       NULL,
     version_no
-    INT
-    NOT
-    NULL,
+                      INT
+                                   NOT
+                                       NULL,
     secret_hash
-    VARCHAR
-(
-    255
-) NOT NULL,
-    status VARCHAR
-(
-    16
-) NOT NULL,
-    expires_at DATETIME
-(
+                      VARCHAR(255) NOT NULL,
+    status            VARCHAR(16)  NOT NULL,
+    expires_at        DATETIME (
     3
 ) NOT NULL,
-    activated_at DATETIME
-(
+    activated_at      DATETIME (
     3
 ) NULL,
-    revoked_at DATETIME
-(
+    revoked_at        DATETIME (
     3
 ) NULL,
-    tokens_revoked_at DATETIME
-(
+    tokens_revoked_at DATETIME (
     3
 ) NULL,
-    created_at DATETIME
-(
+    created_at        DATETIME (
     3
 ) NOT NULL,
-    updated_at DATETIME
-(
+    updated_at        DATETIME (
     3
 ) NOT NULL,
-    created_by INT NULL,
-    updated_by INT NULL,
+    created_by        INT NULL,
+    updated_by        INT NULL,
     PRIMARY KEY
-(
-    id
-),
+        (
+         id
+            ),
     CONSTRAINT fk_open_api_secret_app FOREIGN KEY
-(
-    app_id
-) REFERENCES sys_open_api_app
-(
-    id
-) ON DELETE RESTRICT,
+        (
+         app_id
+            ) REFERENCES sys_open_api_app
+            (
+             id
+                ) ON DELETE RESTRICT,
     CONSTRAINT uk_open_api_secret_version UNIQUE
-(
-    app_id,
-    version_no
-),
+        (
+         app_id,
+         version_no
+            ),
     CONSTRAINT ck_open_api_secret_version CHECK
-(
-    version_no >
-    0
-),
+        (
+        version_no >
+        0
+        ),
     CONSTRAINT ck_open_api_secret_status CHECK
-(
-    status
-    IN
-(
-    'CANDIDATE',
-    'ACTIVE',
-    'RETIRING',
-    'REVOKED'
-)),
-    INDEX idx_open_api_secret_slots
-(
+        (
+        status
+            IN
+        (
+         'CANDIDATE',
+         'ACTIVE',
+         'RETIRING',
+         'REVOKED'
+            )),
+    INDEX             idx_open_api_secret_slots (
     app_id,
     status,
     expires_at
 )
-    );
+);
 
-CREATE TABLE IF NOT EXISTS sys_open_api_call_log
+CREATE TABLE sys_open_api_call_log
 (
     id
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT,
+                  BIGINT
+                              NOT
+                                  NULL
+        AUTO_INCREMENT,
     request_id
-    VARCHAR
-(
-    64
-) NOT NULL,
-    occurred_at DATETIME
-(
+                  VARCHAR(64) NOT NULL,
+    occurred_at   DATETIME (
     3
 ) NOT NULL,
-    duration_ms BIGINT NOT NULL,
-    http_status SMALLINT NOT NULL,
-    app_id BIGINT NULL,
-    client_id VARCHAR
-(
-    64
-) NULL,
-    endpoint_id BIGINT NULL,
-    endpoint_code VARCHAR
-(
-    96
-) NULL,
-    error_code VARCHAR
-(
-    64
-) NULL,
-    source_ip VARCHAR
-(
-    64
-) NULL,
+    duration_ms   BIGINT      NOT NULL,
+    http_status   SMALLINT    NOT NULL,
+    app_id        BIGINT NULL,
+    client_id     VARCHAR(64) NULL,
+    endpoint_id   BIGINT NULL,
+    endpoint_code VARCHAR(96) NULL,
+    error_code    VARCHAR(64) NULL,
+    source_ip     VARCHAR(64) NULL,
     PRIMARY KEY
-(
-    id
-),
-    INDEX idx_open_api_call_app
-(
+        (
+         id
+            ),
+    INDEX         idx_open_api_call_app (
     app_id,
     occurred_at,
     id
 ),
-    INDEX idx_open_api_call_app_endpoint
-(
+    INDEX         idx_open_api_call_app_endpoint (
     app_id,
     endpoint_id,
     occurred_at,
     id
 ),
-    INDEX idx_open_api_call_request
-(
+    INDEX         idx_open_api_call_request (
     request_id
 ),
-    INDEX idx_open_api_call_retention
-(
+    INDEX         idx_open_api_call_retention (
     occurred_at,
     id
 )
-    );
+);
 
 INSERT INTO sys_open_api_endpoint
 (endpoint_code, module_code, display_name, http_method, path_template, api_version, data_scope_type, created_at,
@@ -5127,7 +4692,6 @@ WHERE NOT EXISTS (SELECT 1
                     AND existing.api_version = seed.api_version
                     AND existing.data_scope_type = seed.data_scope_type);
 
-
 INSERT INTO `permission` (`name`, `nameEn`, `code`, `type`, `parentId`, `path`, `icon`, `component`, `show`, `enable`,
                           `order`)
 SELECT '开放 API',
@@ -5170,430 +4734,319 @@ FROM `permission` p
 WHERE p.code = 'OpenApiView'
   AND NOT EXISTS (SELECT 1 FROM `permission` existing WHERE existing.code = resources.code);
 -- 文档生成模板、固定发布版本及生成记录。
-CREATE TABLE IF NOT EXISTS biz_doc_template
+CREATE TABLE biz_doc_template
 (
     id
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT
+                     BIGINT
+                                  NOT
+                                      NULL AUTO_INCREMENT
     COMMENT
     '模板 ID',
     code
-    VARCHAR
-(
-    64
-) NOT NULL COMMENT '创建后固定的模板编码',
-    name VARCHAR
-(
-    200
-) NOT NULL COMMENT '模板展示名称',
-    description VARCHAR
-(
-    500
-) NULL COMMENT '模板说明，可空',
-    enabled BOOLEAN NOT NULL DEFAULT TRUE COMMENT '是否允许选择该模板发起生成',
+                     VARCHAR(64)  NOT NULL COMMENT '创建后固定的模板编码',
+    name             VARCHAR(200) NOT NULL COMMENT '模板展示名称',
+    description      VARCHAR(500) NULL COMMENT '模板说明，可空',
+    enabled          BOOLEAN      NOT NULL DEFAULT TRUE COMMENT '是否允许选择该模板发起生成',
     currentVersionId BIGINT NULL COMMENT '当前发布版本 ID，未发布时为空',
-    createdBy INT NOT NULL COMMENT '创建人用户 ID，0 表示系统初始化',
-    updatedBy INT NOT NULL COMMENT '最后更新人用户 ID，0 表示系统初始化',
-    createdAt DATETIME
-(
+    createdBy        INT          NOT NULL COMMENT '创建人用户 ID，0 表示系统初始化',
+    updatedBy        INT          NOT NULL COMMENT '最后更新人用户 ID，0 表示系统初始化',
+    createdAt        DATETIME (
     3
 ) NOT NULL COMMENT '创建时间 UTC',
-    updatedAt DATETIME
-(
+    updatedAt        DATETIME (
     3
 ) NOT NULL COMMENT '最后更新时间 UTC',
     PRIMARY KEY
-(
-    id
-),
+        (
+         id
+            ),
     CONSTRAINT uk_docgen_template_code UNIQUE
-(
-    code
-),
-    KEY idx_docgen_template_enabled
-(
+        (
+         code
+            ),
+    KEY              idx_docgen_template_enabled (
     enabled,
     id
 )
-    ) COMMENT '文档生成模板';
+) COMMENT '文档生成模板';
 
-CREATE TABLE IF NOT EXISTS biz_doc_template_version
+CREATE TABLE biz_doc_template_version
 (
     id
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT
+                      BIGINT
+                                  NOT
+                                      NULL AUTO_INCREMENT
     COMMENT
     '模板版本 ID',
     templateId
-    BIGINT
-    NOT
-    NULL
-    COMMENT
+                      BIGINT
+                                  NOT
+                                      NULL COMMENT
     '所属模板 ID',
     versionNo
-    INT
-    NOT
-    NULL
-    COMMENT
+                      INT
+                                  NOT
+                                      NULL COMMENT
     '模板内递增版本号',
     status
-    VARCHAR
-(
-    16
-) NOT NULL COMMENT 'DRAFT 草稿，PUBLISHED 已发布',
-    templateFormat VARCHAR
-(
-    32
-) NOT NULL COMMENT '模板协议标识，首版为 POI_TL_V1',
-    documentId BIGINT NULL COMMENT '模板所属文档中心文档 ID，未上传为空',
+                      VARCHAR(16) NOT NULL COMMENT 'DRAFT 草稿，PUBLISHED 已发布',
+    templateFormat    VARCHAR(32) NOT NULL COMMENT '模板协议标识，首版为 POI_TL_V1',
+    documentId        BIGINT NULL COMMENT '模板所属文档中心文档 ID，未上传为空',
     documentVersionId BIGINT NULL COMMENT '模板文档的固定文件版本 ID，未上传为空',
-    inputSchema CLOB NOT NULL COMMENT '表单和输入校验共用的 Schema 根对象',
-    exampleJson CLOB NULL COMMENT '兼容单份示例的默认输入对象',
-    renderConfig CLOB NULL COMMENT '循环、图表、子模板等渲染配置',
-    samplesJson CLOB NULL COMMENT '命名输入样例数组',
-    createdBy INT NOT NULL COMMENT '创建人用户 ID，0 表示系统初始化',
-    updatedBy INT NOT NULL COMMENT '最后维护人用户 ID',
-    publishedBy INT NULL COMMENT '发布人用户 ID，发布前为空',
-    createdAt DATETIME
-(
+    inputSchema       CLOB        NOT NULL COMMENT '表单和输入校验共用的 Schema 根对象',
+    exampleJson       CLOB NULL COMMENT '兼容单份示例的默认输入对象',
+    renderConfig      CLOB NULL COMMENT '循环、图表、子模板等渲染配置',
+    samplesJson       CLOB NULL COMMENT '命名输入样例数组',
+    createdBy         INT         NOT NULL COMMENT '创建人用户 ID，0 表示系统初始化',
+    updatedBy         INT         NOT NULL COMMENT '最后维护人用户 ID',
+    publishedBy       INT NULL COMMENT '发布人用户 ID，发布前为空',
+    createdAt         DATETIME (
     3
 ) NOT NULL COMMENT '创建时间 UTC',
-    updatedAt DATETIME
-(
+    updatedAt         DATETIME (
     3
 ) NOT NULL COMMENT '更新时间 UTC，兼作草稿修订',
-    publishedAt DATETIME
-(
+    publishedAt       DATETIME (
     3
 ) NULL COMMENT '发布时间 UTC，发布前为空',
     PRIMARY KEY
-(
-    id
-),
+        (
+         id
+            ),
     CONSTRAINT uk_docgen_version_number UNIQUE
-(
-    templateId,
-    versionNo
-),
+        (
+         templateId,
+         versionNo
+            ),
     CONSTRAINT uk_docgen_version_owner UNIQUE
-(
-    templateId,
-    id
-),
+        (
+         templateId,
+         id
+            ),
     CONSTRAINT uk_docgen_template_file UNIQUE
-(
-    documentId,
-    documentVersionId
-),
-    KEY idx_docgen_version_status
-(
+        (
+         documentId,
+         documentVersionId
+            ),
+    KEY               idx_docgen_version_status (
     templateId,
     status,
     versionNo
 ),
     CONSTRAINT fk_docgen_version_template FOREIGN KEY
-(
-    templateId
-) REFERENCES biz_doc_template
-(
-    id
-),
+        (
+         templateId
+            ) REFERENCES biz_doc_template
+            (
+             id
+                ),
     CONSTRAINT fk_docgen_version_file FOREIGN KEY
-(
-    documentId,
-    documentVersionId
-) REFERENCES doc_document_version
-(
-    documentId,
-    id
-),
+        (
+         documentId,
+         documentVersionId
+            ) REFERENCES doc_document_version
+            (
+             documentId,
+             id
+                ),
     CONSTRAINT ck_docgen_version_number CHECK
-(
-    versionNo >
-    0
-),
+        (
+        versionNo >
+        0
+        ),
     CONSTRAINT ck_docgen_version_file CHECK
-(
-(
-    documentId
-    IS
-    NULL
-    AND
-    documentVersionId
-    IS
-    NULL
-)
-    OR
-(
-    documentId
-    IS
-    NOT
-    NULL
-    AND
-    documentVersionId
-    IS
-    NOT
-    NULL
-)),
+        (
+        (
+            documentId IS NULL
+                AND
+            documentVersionId IS NULL
+            )
+            OR
+        (
+            documentId IS NOT NULL
+                AND
+            documentVersionId IS NOT NULL
+            )),
     CONSTRAINT ck_docgen_version_state CHECK
-(
-(
-    status =
-    'DRAFT'
-    AND
-    publishedAt
-    IS
-    NULL
-    AND
-    publishedBy
-    IS
-    NULL
-)
-    OR
-(
-    status =
-    'PUBLISHED'
-    AND
-    publishedAt
-    IS
-    NOT
-    NULL
-    AND
-    publishedBy
-    IS
-    NOT
-    NULL
-    AND
-    documentVersionId
-    IS
-    NOT
-    NULL
-))
-    ) COMMENT '文档生成模板版本';
+        (
+        (
+            status =
+            'DRAFT'
+                AND
+            publishedAt IS NULL
+                AND
+            publishedBy IS NULL
+            )
+            OR
+        (
+            status =
+            'PUBLISHED'
+                AND
+            publishedAt IS NOT NULL
+                AND
+            publishedBy IS NOT NULL
+                AND
+            documentVersionId IS NOT NULL
+            ))
+) COMMENT '文档生成模板版本';
 
 ALTER TABLE biz_doc_template
     ADD CONSTRAINT fk_docgen_template_current
         FOREIGN KEY (id, currentVersionId) REFERENCES biz_doc_template_version (templateId, id);
 
-CREATE TABLE IF NOT EXISTS biz_doc_generation
+CREATE TABLE biz_doc_generation
 (
     id
-    BIGINT
-    NOT
-    NULL
-    AUTO_INCREMENT
+                     BIGINT
+                                 NOT
+                                     NULL AUTO_INCREMENT
     COMMENT
     '生成记录 ID',
     templateVersionId
-    BIGINT
-    NOT
-    NULL
-    COMMENT
+                     BIGINT
+                                 NOT
+                                     NULL COMMENT
     '生成时固定的模板版本 ID',
     createdBy
-    INT
-    NULL
+                     INT NULL
     COMMENT
     '生成员工 ID，开放应用生成时为空',
     createdByAppId
-    BIGINT
-    NULL
+                     BIGINT NULL
     COMMENT
     '生成开放应用 ID，员工生成时为空',
     requestKey
-    CHAR
-(
-    36
-) NOT NULL COMMENT '调用方范围内的幂等请求键',
-    requestHash CHAR
-(
-    64
-) NOT NULL COMMENT '规范化生成请求的 SHA-256 摘要',
-    inputJson CLOB NULL COMMENT '生成时输入快照，到期清理后为空',
-    status VARCHAR
-(
-    16
-) NOT NULL COMMENT 'RUNNING 运行中，SUCCEEDED 成功，FAILED 失败',
-    errorCode VARCHAR
-(
-    64
-) NULL COMMENT '失败原因的稳定错误码',
+                     CHAR(36)    NOT NULL COMMENT '调用方范围内的幂等请求键',
+    requestHash      CHAR(64)    NOT NULL COMMENT '规范化生成请求的 SHA-256 摘要',
+    inputJson        CLOB NULL COMMENT '生成时输入快照，到期清理后为空',
+    status           VARCHAR(16) NOT NULL COMMENT 'RUNNING 运行中，SUCCEEDED 成功，FAILED 失败',
+    errorCode        VARCHAR(64) NULL COMMENT '失败原因的稳定错误码',
     outputDocumentId BIGINT NULL COMMENT '成品所属文档中心文档 ID，仅成功时填写',
-    outputVersionId BIGINT NULL COMMENT '成品的固定文件版本 ID，仅成功时填写',
-    createdAt DATETIME
-(
+    outputVersionId  BIGINT NULL COMMENT '成品的固定文件版本 ID，仅成功时填写',
+    createdAt        DATETIME (
     3
 ) NOT NULL COMMENT '生成开始时间 UTC',
-    finishedAt DATETIME
-(
+    finishedAt       DATETIME (
     3
 ) NULL COMMENT '生成完成时间 UTC',
     PRIMARY KEY
-(
-    id
-),
+        (
+         id
+            ),
     CONSTRAINT uk_docgen_owner_request UNIQUE
-(
-    createdBy,
-    requestKey
-),
+        (
+         createdBy,
+         requestKey
+            ),
     CONSTRAINT uk_docgen_app_request UNIQUE
-(
-    createdByAppId,
-    requestKey
-),
+        (
+         createdByAppId,
+         requestKey
+            ),
     CONSTRAINT uk_docgen_output_file UNIQUE
-(
-    outputDocumentId,
-    outputVersionId
-),
-    KEY idx_docgen_history
-(
+        (
+         outputDocumentId,
+         outputVersionId
+            ),
+    KEY              idx_docgen_history (
     createdBy,
     createdAt,
     id
 ),
-    KEY idx_docgen_app_history
-(
+    KEY              idx_docgen_app_history (
     createdByAppId,
     createdAt,
     id
 ),
-    KEY idx_docgen_template_history
-(
+    KEY              idx_docgen_template_history (
     templateVersionId,
     id
 ),
-    KEY idx_docgen_running
-(
+    KEY              idx_docgen_running (
     status,
     createdAt,
     id
 ),
-    KEY idx_docgen_retention
-(
+    KEY              idx_docgen_retention (
     finishedAt,
     id
 ),
     CONSTRAINT fk_docgen_request_template FOREIGN KEY
-(
-    templateVersionId
-) REFERENCES biz_doc_template_version
-(
-    id
-),
+        (
+         templateVersionId
+            ) REFERENCES biz_doc_template_version
+            (
+             id
+                ),
     CONSTRAINT fk_docgen_output_file FOREIGN KEY
-(
-    outputDocumentId,
-    outputVersionId
-) REFERENCES doc_document_version
-(
-    documentId,
-    id
-),
+        (
+         outputDocumentId,
+         outputVersionId
+            ) REFERENCES doc_document_version
+            (
+             documentId,
+             id
+                ),
     CONSTRAINT ck_docgen_owner CHECK
-(
-(
-    createdBy
-    IS
-    NOT
-    NULL
-    AND
-    createdBy >
-    0
-    AND
-    createdByAppId
-    IS
-    NULL
-)
-    OR
-(
-    createdBy
-    IS
-    NULL
-    AND
-    createdByAppId
-    IS
-    NOT
-    NULL
-    AND
-    createdByAppId >
-    0
-)),
+        (
+        (
+            createdBy IS NOT NULL
+                AND
+            createdBy >
+            0
+                AND
+            createdByAppId IS NULL
+            )
+            OR
+        (
+            createdBy IS NULL
+                AND
+            createdByAppId IS NOT NULL
+                AND
+            createdByAppId >
+            0
+            )),
     CONSTRAINT ck_docgen_result CHECK
-(
-(
-    status =
-    'RUNNING'
-    AND
-    finishedAt
-    IS
-    NULL
-    AND
-    errorCode
-    IS
-    NULL
-    AND
-    outputDocumentId
-    IS
-    NULL
-    AND
-    outputVersionId
-    IS
-    NULL
-)
-    OR
-(
-    status =
-    'FAILED'
-    AND
-    finishedAt
-    IS
-    NOT
-    NULL
-    AND
-    errorCode
-    IS
-    NOT
-    NULL
-    AND
-    outputDocumentId
-    IS
-    NULL
-    AND
-    outputVersionId
-    IS
-    NULL
-)
-    OR
-(
-    status =
-    'SUCCEEDED'
-    AND
-    finishedAt
-    IS
-    NOT
-    NULL
-    AND
-    errorCode
-    IS
-    NULL
-    AND
-    outputDocumentId
-    IS
-    NOT
-    NULL
-    AND
-    outputVersionId
-    IS
-    NOT
-    NULL
-))
-    ) COMMENT '文档生成记录';
+        (
+        (
+            status =
+            'RUNNING'
+                AND
+            finishedAt IS NULL
+                AND
+            errorCode IS NULL
+                AND
+            outputDocumentId IS NULL
+                AND
+            outputVersionId IS NULL
+            )
+            OR
+        (
+            status =
+            'FAILED'
+                AND
+            finishedAt IS NOT NULL
+                AND
+            errorCode IS NOT NULL
+                AND
+            outputDocumentId IS NULL
+                AND
+            outputVersionId IS NULL
+            )
+            OR
+        (
+            status =
+            'SUCCEEDED'
+                AND
+            finishedAt IS NOT NULL
+                AND
+            errorCode IS NULL
+                AND
+            outputDocumentId IS NOT NULL
+                AND
+            outputVersionId IS NOT NULL
+            ))
+) COMMENT '文档生成记录';
 
 INSERT INTO permission (name, nameEn, code, type, parentId, path, icon, component, `show`, enable, `order`)
 SELECT '文档生成',
@@ -5675,7 +5128,7 @@ WHERE NOT EXISTS (SELECT 1 FROM sys_open_api_endpoint WHERE endpoint_code = e.co
 
 -- 商品生命周期
 
-CREATE TABLE IF NOT EXISTS `wb_product_lifecycle_definition` COMMENT '商品生命周期配置版本'
+CREATE TABLE `wb_product_lifecycle_definition` COMMENT '商品生命周期配置版本'
 (
     `id`
     BIGINT
@@ -5734,7 +5187,7 @@ CREATE TABLE IF NOT EXISTS `wb_product_lifecycle_definition` COMMENT '商品生�
 
 CREATE INDEX IF NOT EXISTS `idx_product_definition_status` ON `wb_product_lifecycle_definition` (code, status, revision);
 
-CREATE TABLE IF NOT EXISTS `wb_product` COMMENT '商品主档，含首发流程绑定和生效状态'
+CREATE TABLE `wb_product` COMMENT '商品主档，含首发流程绑定和生效状态'
 (
     `id`
     BIGINT
@@ -5833,7 +5286,7 @@ CREATE TABLE IF NOT EXISTS `wb_product` COMMENT '商品主档，含首发流程�
 
 CREATE INDEX IF NOT EXISTS `idx_product_status_time` ON `wb_product` (status, updated_at, id);
 
-CREATE TABLE IF NOT EXISTS `wb_product_sku` COMMENT '商品销售规格'
+CREATE TABLE `wb_product_sku` COMMENT '商品销售规格'
 (
     `id`
     BIGINT
@@ -5898,7 +5351,7 @@ CREATE TABLE IF NOT EXISTS `wb_product_sku` COMMENT '商品销售规格'
 )
     );
 
-CREATE TABLE IF NOT EXISTS `wb_product_operation` COMMENT '商品运维审批申请'
+CREATE TABLE `wb_product_operation` COMMENT '商品运维审批申请'
 (
     `id`
     BIGINT
@@ -6010,7 +5463,7 @@ CREATE TABLE IF NOT EXISTS `wb_product_operation` COMMENT '商品运维审批申
 
 CREATE INDEX IF NOT EXISTS `idx_product_operation_pending` ON `wb_product_operation` (product_id, status, action_kind, sku_id);
 
-CREATE TABLE IF NOT EXISTS `wb_product_price` COMMENT '商品规格价格生效记录'
+CREATE TABLE `wb_product_price` COMMENT '商品规格价格生效记录'
 (
     `id`
     BIGINT

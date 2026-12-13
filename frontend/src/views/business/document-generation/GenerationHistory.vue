@@ -2,15 +2,17 @@
   <div class="docgen-history flex flex-col">
     <n-alert v-if="failed" type="error" class="mb-12 shrink-0">
       {{ t('加载失败') }}
-      <n-button text @click="table?.handleSearch(true)">
+      <n-button text @click="table?.retry()">
         {{ t('重试') }}
       </n-button>
     </n-alert>
     <MeCrud
       ref="table"
       v-model:query-items="filters"
+      failure-mode="external"
       :columns="columns"
       :get-data="load"
+      signal-aware
       :page-size="20"
       :scroll-x="880"
       :query-disabled="isDateRangeReversed(filters.date)"
@@ -203,7 +205,7 @@ const columns = computed<DataTableColumns<Generation>>(() => [
   },
 ])
 
-async function load({ pageNo, pageSize, templateId, status, date }: Filters & { pageNo: number, pageSize: number }) {
+async function load({ pageNo, pageSize, templateId, status, date }: Filters & { pageNo: number, pageSize: number }, signal: AbortSignal) {
   try {
     const { data } = await api.generations({
       pageNo,
@@ -213,6 +215,8 @@ async function load({ pageNo, pageSize, templateId, status, date }: Filters & { 
       startDate: date?.[0] ?? undefined,
       endDate: date?.[1] ?? undefined,
     })
+    if (signal.aborted)
+      throw new Error()
     for (const record of data.records)
       knownTemplates.value.set(record.templateId, record.templateName)
     return {
@@ -252,7 +256,7 @@ function close() {
 }
 
 function refresh() {
-  return table.value?.handleSearch(true)
+  return table.value?.refresh()
 }
 
 onMounted(refresh)

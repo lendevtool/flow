@@ -26,6 +26,13 @@ public interface WorkflowBusinessSource extends TodoBusinessSource {
     boolean mayRead(Source source, int viewer);
 
     /**
+     * 同一模块的一批业务单必须全部可读。未提供批量授权的模块保留逐单判定。
+     */
+    default boolean mayReadAll(List<Source> sources, int viewer) {
+        return sources.stream().allMatch(source -> mayRead(source, viewer));
+    }
+
+    /**
      * 检查来源服务是否有权取消此单据对应的流程。
      */
     default boolean mayCancel(Source source, int actor) {

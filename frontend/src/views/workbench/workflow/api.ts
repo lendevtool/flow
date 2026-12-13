@@ -1,6 +1,6 @@
 import type { AxiosResponse } from 'axios'
 import type { WorkflowDefinition } from '@/views/pms/workflow/api'
-import { request } from '@/utils'
+import { inlineRead, request } from '@/utils'
 
 export interface AttachmentRef {
   documentId: string
@@ -80,6 +80,8 @@ export interface History {
   nodeKey: string | null
   targetNodeKey: string | null
   actorName: string
+  stepTitle: string | null
+  roleName: string | null
   identity: Task['identity'] | null
   reason: string | null
   opinion: string | null
@@ -124,15 +126,20 @@ interface InstancePage extends Page<Instance> { scopeCounts: Record<Scope, numbe
 const base = '/workflow'
 const instances = `${base}/instances`
 const downloadOptions = { responseType: 'blob' as const, keepAttachmentResponse: true }
+const checkResult = {
+  headers: {},
+  silentCodes: ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'],
+}
 const delegations = `${base}/delegations`
 
 export default {
   catalog: (params: { pageNo: number, pageSize: number }): Promise<Response<Page<WorkflowDefinition>>> =>
-    request.get(`${base}/catalog/page`, { params }),
-  list: (params: InstanceQuery): Promise<Response<InstancePage>> => request.get(instances, { params }),
-  start: (body: { definitionId: number, title: string, requestKey: string }): Promise<Response<Detail>> => request.post(instances, body),
+    request.get(`${base}/catalog/page`, { ...inlineRead, params }),
+  list: (params: InstanceQuery, signal?: AbortSignal): Promise<Response<InstancePage>> => request.get(instances, { ...inlineRead, params, signal }),
+  start: (body: { definitionId: number, title: string, requestKey: string }): Promise<Response<Detail>> => request.post(instances, body, checkResult),
   detail: (id: number): Promise<Response<Detail>> => request.get(`${instances}/${id}`),
   history: (id: number, pageNo: number): Promise<Response<Page<History>>> => request.get(`${instances}/${id}/history`, {
+    ...inlineRead,
     params: { pageNo, pageSize: historyPageSize },
   }),
   act: (id: number, action: Action, body: {
@@ -143,11 +150,11 @@ export default {
     reason?: string
     opinion?: string
     fields?: WorkflowValues
-  }): Promise<Response<Detail>> => request.post(`${instances}/${id}/actions/${action}`, body),
+  }): Promise<Response<Detail>> => request.post(`${instances}/${id}/actions/${action}`, body, checkResult),
   upload: (id: number, taskId: number, field: string, file: File): Promise<Response<Attachment>> => {
     const data = new FormData()
     data.append('file', file)
-    return request.post(`${instances}/${id}/tasks/${taskId}/attachments/${encodeURIComponent(field)}`, data)
+    return request.post(`${instances}/${id}/tasks/${taskId}/attachments/${encodeURIComponent(field)}`, data, inlineRead)
   },
   download: (id: number, ref: AttachmentRef) =>
     request.get<Blob, AxiosResponse<Blob>>(`${instances}/${id}/attachments/${ref.documentId}/${ref.versionId}`, downloadOptions),
@@ -161,8 +168,8 @@ export default {
     params: { keyword },
   }),
   delegations: (): Promise<Response<Delegation[]>> => request.get(delegations),
-  addDelegation: (body: { delegateUserId: number, startsAt: string, endsAt: string }): Promise<Response<Delegation>> => request.post(delegations, body),
+  addDelegation: (body: { delegateUserId: number, startsAt: string, endsAt: string }): Promise<Response<Delegation>> => request.post(delegations, body, checkResult),
   delegation: (id: number): Promise<Response<DelegationDetail>> => request.get(`${delegations}/${id}`),
-  endDelegation: (id: number): Promise<Response<Delegation>> => request.post(`${delegations}/${id}/cancel`),
+  endDelegation: (id: number): Promise<Response<Delegation>> => request.post(`${delegations}/${id}/cancel`, undefined, checkResult),
   forward: (id: number, todoIds: number[]): Promise<Response<{ todoId: number, status: string }[]>> => request.post(`${delegations}/${id}/forward`, { todoIds }),
 }

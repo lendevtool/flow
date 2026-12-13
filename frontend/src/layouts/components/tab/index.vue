@@ -43,7 +43,6 @@ const contextMenuOption = reactive({
 })
 
 function handleItemClick(path) {
-  tabStore.setActiveTab(path)
   router.push(path)
 }
 

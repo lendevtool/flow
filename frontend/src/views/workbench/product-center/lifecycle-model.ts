@@ -167,7 +167,7 @@ export const workflowStatusLabels: Record<string, string> = {
 
 export function statusLabel(status: string | null | undefined) {
   return status
-    ? workflowStatusLabels[status] ?? productStatusLabels[status as ProductStatus] ?? status
+    ? workflowStatusLabels[status] ?? productStatusLabels[status as ProductStatus] ?? '状态待确认'
     : '—'
 }
 

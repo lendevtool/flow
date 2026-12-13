@@ -10,6 +10,8 @@
     <MeCrud
       ref="$table"
       v-model:query-items="queryItems"
+      :page-size="20"
+      :page-sizes="[20, 50, 100]"
       :scroll-x="1200"
       :columns="columns"
       :get-data="api.read"
@@ -28,7 +30,7 @@
         />
       </MeQueryItem>
     </MeCrud>
-    <MeModal ref="modalRef" width="520px">
+    <MeModal ref="modalRef" save-shortcut width="520px">
       <n-form
         ref="modalFormRef"
         label-placement="left"
@@ -94,6 +96,7 @@ import { NButton, NSwitch } from 'naive-ui'
 import { MeCrud, MeModal, MeQueryItem } from '@/components'
 import TableActions from '@/components/common/TableActions.vue'
 import { useCrud } from '@/composables'
+import { confirmAction } from '@/composables/useConfirmAction'
 import { t } from '@/i18n'
 import { resourceLabel } from '@/i18n/navigation'
 import { useUserStore } from '@/store'
@@ -123,7 +126,7 @@ const { modalRef, modalFormRef, modalAction, modalForm, handleAdd, handleDelete,
       return response
     },
     initForm: { enable: true },
-    refresh: (_, keepCurrentPage) => $table.value?.handleSearch(keepCurrentPage),
+    refresh: () => $table.value?.refresh(),
   })
 
 const columns = computed(() => [
@@ -163,6 +166,7 @@ const columns = computed(() => [
     align: 'right',
     fixed: 'right',
     render: row => h(TableActions, {
+      rowLabel: resourceLabel(row),
       actions: [
         {
           key: 'assign-users',
@@ -180,8 +184,9 @@ const columns = computed(() => [
           key: 'edit',
           label: t('编辑'),
           icon: 'i-material-symbols:edit-outline text-14',
-          type: 'primary',
+          type: 'default',
           disabled: row.code === 'SUPER_ADMIN',
+          disabledReason: t('超级管理员角色不可修改或删除'),
           onClick: () => handleEdit(row),
         },
         {
@@ -190,23 +195,41 @@ const columns = computed(() => [
           icon: 'i-material-symbols:delete-outline text-14',
           type: 'error',
           disabled: row.code === 'SUPER_ADMIN',
-          onClick: () => handleDelete(row.id),
+          disabledReason: t('超级管理员角色不可修改或删除'),
+          onClick: () => handleDelete(row.id, targetName(row), t('该角色将无法继续使用。')),
         },
       ].filter(action => action.key !== 'assign-users' || router.hasRoute('RoleUserTransfer')),
     }),
   },
 ])
 
+function targetName(row) {
+  return `${resourceLabel(row)} (${row.code})`
+}
+
 async function handleEnable(row) {
+  if (row.enableLoading)
+    return
+  const { id } = row
+  if (row.enable) {
+    return confirmAction({
+      action: t('停用角色'),
+      target: targetName(row),
+      impact: t('该角色将无法继续使用。'),
+      write: () => api.update({ id, enable: false }),
+      refresh: () => $table.value?.refresh(),
+    })
+  }
   row.enableLoading = true
   try {
-    await api.update({ id: row.id, enable: !row.enable })
-    row.enableLoading = false
+    await api.update({ id, enable: true })
     $message.success(t('操作成功'))
-    $table.value?.handleSearch()
+    await $table.value?.refresh()
   }
-  catch (error) {
-    console.error(error)
+  catch {
+    // 保持原开关状态，接口错误由拦截器提示。
+  }
+  finally {
     row.enableLoading = false
   }
 }

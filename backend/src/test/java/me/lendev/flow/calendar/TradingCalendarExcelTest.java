@@ -62,6 +62,66 @@ class TradingCalendarExcelTest {
     }
 
     @Test
+    void serialSixtyIsValidOnlyWithThe1904DateSystem() throws IOException {
+        try (var workbook = template("SINGLE")) {
+            var row = workbook.getSheetAt(0).createRow(1);
+            var cell = row.createCell(0);
+            cell.setCellValue(60);
+            var style = workbook.createCellStyle();
+            style.setDataFormat(workbook.createDataFormat().getFormat("yyyy-mm-dd"));
+            cell.setCellStyle(style);
+            row.createCell(1).setCellValue(1);
+
+            var invalid = excel.parse(bytes(workbook), "SINGLE", "CN");
+            assertThat(invalid.rows()).isEmpty();
+            assertThat(invalid.errors()).extracting(TradingCalendarExcel.Issue::row).containsExactly(2);
+
+            workbook.getCTWorkbook().getWorkbookPr().setDate1904(true);
+            var valid = excel.parse(bytes(workbook), "SINGLE", "CN");
+            assertThat(valid.errors()).isEmpty();
+            assertThat(valid.rows()).containsExactly(
+                    new TradingCalendarExcel.Row(2, "CN", LocalDate.of(1904, 3, 1), true, null, null));
+        }
+    }
+
+    @Test
+    void rejectsOutOfRangeOrAmbiguousNumericDatesWithoutRounding() throws IOException {
+        try (var workbook = template("SINGLE")) {
+            var sheet = workbook.getSheetAt(0);
+            var values = List.of(-1d, 2_958_466d, 100_000_000d, 20260101.5d, 45678d);
+            for (int i = 0; i < values.size(); i++) {
+                var row = sheet.createRow(i + 1);
+                row.createCell(0).setCellValue(values.get(i));
+                row.createCell(1).setCellValue(1);
+            }
+            var result = excel.parse(bytes(workbook), "SINGLE", "CN");
+            assertThat(result.rows()).isEmpty();
+            assertThat(result.errors()).extracting(TradingCalendarExcel.Issue::row).containsExactly(2, 3, 4, 5, 6);
+            assertThat(result.errors()).allSatisfy(issue -> assertThat(issue.message()).contains("日期无效"));
+        }
+    }
+
+    @Test
+    void rejectsMissingOrNonBinaryFlagsAndAllowsTrailingBlankCells() throws IOException {
+        try (var workbook = template("SINGLE")) {
+            var sheet = workbook.getSheetAt(0);
+            for (int i = 1; i <= 4; i++) {
+                sheet.createRow(i).createCell(0).setCellValue(20260100 + i);
+            }
+            sheet.getRow(2).createCell(1).setCellValue(2);
+            sheet.getRow(3).createCell(1).setCellValue("yes");
+            sheet.getRow(4).createCell(1).setCellValue(1);
+            sheet.getRow(4).createCell(4).setBlank();
+            sheet.getRow(0).createCell(4).setCellValue("  ");
+            var result = excel.parse(bytes(workbook), "SINGLE", "CN");
+            assertThat(result.errors()).extracting(TradingCalendarExcel.Issue::row).containsExactly(2, 3, 4);
+            assertThat(result.errors()).allSatisfy(issue -> assertThat(issue.message()).contains("是否交易日"));
+            assertThat(result.rows()).containsExactly(
+                    new TradingCalendarExcel.Row(5, "CN", LocalDate.of(2026, 1, 4), true, null, null));
+        }
+    }
+
+    @Test
     void rejectsDuplicatesAcrossAlternateMarketAndDateSpellings() throws IOException {
         try (var workbook = template("MULTI")) {
             var sheet = workbook.getSheetAt(0);

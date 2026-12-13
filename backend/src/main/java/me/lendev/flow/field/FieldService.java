@@ -17,6 +17,7 @@ import me.lendev.flow.audit.Audited;
 import me.lendev.flow.common.exception.BadRequestException;
 import me.lendev.flow.common.i18n.ApiMessage;
 import me.lendev.flow.common.response.Page;
+import me.lendev.flow.common.validation.EditRevisions;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +40,7 @@ public class FieldService {
 
     private final FieldRepository repository;
     private final FieldValidator validator;
+    private final EditRevisions revisions;
 
     public Page<Definition> page(Query query) {
         return repository.page(query);
@@ -123,21 +125,31 @@ public class FieldService {
     }
 
     /**
+     * 读取字段编辑快照，使用与详情相同的缺失语义。
+     */
+    public FieldEditSnapshot edit(long id) {
+        return repository.edit(id, false).orElseThrow(() -> localized("error.field.missing"));
+    }
+
+    /**
      * 全量替换配置，使用行锁同步快照并保持字段编码稳定。
      *
-     * @param id     字段定义 ID
-     * @param config 完整的新配置
+     * @param id               字段定义 ID
+     * @param config           完整的新配置
+     * @param expectedRevision 打开表单时的版本，兼容期允许省略
      * @throws BadRequestException 字段不存在、编码变更或配置无效
      */
     @Audited(AuditOperation.FIELD_UPDATE)
     @Transactional(rollbackFor = Exception.class)
-    public void update(Long id, Config config) {
-        var before = require(id, true).config();
+    public void update(Long id, Config config, Long expectedRevision) {
+        var snapshot = repository.edit(id, true).orElseThrow(() -> localized("error.field.missing"));
+        revisions.check("field.update", expectedRevision, snapshot.editRevision());
+        var before = snapshot.config();
         if (!before.code().equals(config.code())) {
             throw localized("error.field.code.immutable");
         }
         validator.definition(config, allowedOptions(config, before));
-        repository.update(id, config, StpUtil.getLoginIdAsLong());
+        EditRevisions.requireUpdated(repository.update(id, config, StpUtil.getLoginIdAsLong(), snapshot.editRevision()));
         log.info("字段定义已更新，requestId={} fieldId={} dataType={} enabled={}",
                 AuditParticipants.currentRequestId(), id, config.dataType(), config.enable());
     }

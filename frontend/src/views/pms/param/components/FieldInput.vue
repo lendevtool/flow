@@ -9,7 +9,7 @@
   />
   <n-select
     v-else-if="field.type === 'select'" :value="value" :disabled="disabled"
-    :options="field.options || []" :placeholder="t('请选择{0}', field.label)" clearable @update:value="update"
+    :options="selectOptions" :placeholder="t('请选择{0}', field.label)" clearable @update:value="update"
   />
   <n-input
     v-else :value="value ?? ''" :disabled="disabled" :maxlength="field.storage === 'fixed' ? 512 : 4096"
@@ -26,6 +26,15 @@ const props = defineProps({
   disabled: Boolean,
 })
 const emit = defineEmits(['update:value'])
+const selectOptions = computed(() => {
+  const options = props.field.options || []
+  if (props.value == null || props.value === '' || options.some(item => item.value === props.value))
+    return options
+  return [
+    { label: `${props.value} · ${t('当前选项不可用')}`, value: props.value, disabled: true },
+    ...options,
+  ]
+})
 const numberValue = computed(() => props.value === '' || props.value === null || props.value === undefined
   ? null
   : Number(props.value))

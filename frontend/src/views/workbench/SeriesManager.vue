@@ -2,6 +2,7 @@
   <n-modal :show="true" preset="card" :title="t('周期管理')" class="max-w-95vw w-800" :closable="!saving" :mask-closable="false" @close="emit('close')" @esc="!saving && emit('close')">
     <template v-if="!draft && !stopping">
       <n-space justify="end" class="mb-12">
+        <HelpTip>{{ t('单次待办在新建时设置排期。重复任务请在周期管理中选择首期和间隔，预览排期后保存。') }}</HelpTip>
         <n-checkbox v-if="can('WorkbenchTodoManage')" v-model:checked="managed">
           {{ t('管理所有周期规则') }}
         </n-checkbox>

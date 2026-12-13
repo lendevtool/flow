@@ -2,7 +2,7 @@
   <div class="min-h-0 flex flex-col flex-1">
     <n-alert v-if="listFailed" type="error" class="mb-12 shrink-0">
       {{ t('加载失败') }}
-      <n-button text @click="reload">
+      <n-button text @click="table?.retry()">
         {{ t('重试') }}
       </n-button>
     </n-alert>
@@ -12,6 +12,7 @@
     <MeCrud
       ref="table"
       v-model:query-items="filters"
+      failure-mode="external"
       :page-size="PAGE_SIZE"
       :columns="columns"
       :get-data="loadDeliveries"
@@ -178,7 +179,7 @@ function loadDeliveries({ flowInstanceId, sceneCode, status, range, pageNo, page
 }
 
 function reload() {
-  void table.value?.handleSearch(true)
+  void table.value?.refresh()
 }
 
 onMounted(reload)

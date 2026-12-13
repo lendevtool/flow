@@ -2,7 +2,7 @@
   <CommonPage>
     <template #action>
       <n-space>
-        <n-button :disabled="busy" @click="load">
+        <n-button :disabled="busy" @click="refreshPolicy">
           {{ t('刷新') }}
         </n-button>
         <n-button :disabled="!snapshot || busy || conflict" @click="confirmReset">
@@ -27,6 +27,9 @@
         </p>
         <div class="policy-groups">
           <n-card v-for="group in groups" :key="group.key" :title="t(group.title)" size="small">
+            <n-alert v-if="issues[group.key]" :id="`issue-${group.key}`" type="error" role="alert" class="mb-8" tabindex="-1">
+              {{ issues[group.key] }}
+            </n-alert>
             <n-table :bordered="false" :single-line="true" size="small">
               <thead>
                 <tr>
@@ -99,6 +102,7 @@
 import type { DialogApi, MessageApi } from 'naive-ui'
 import type { CharacterType, PolicySnapshot, PolicyValue } from './api'
 import { computed, onMounted, ref } from 'vue'
+import { confirmDiscard, useDirtyGuard } from '@/composables/useDirtyGuard'
 import { t } from '@/i18n'
 import api from './api'
 import MfaKeyManagement from './MfaKeyManagement.vue'
@@ -317,6 +321,27 @@ const conflict = ref(false)
 const busy = computed(() => loading.value || saving.value)
 const dirty = computed(() => Boolean(snapshot.value) && JSON.stringify(draft.value) !== JSON.stringify(snapshot.value?.config))
 
+useDirtyGuard(() => dirty.value, () => saving.value)
+const issues = computed(() => {
+  const errors: Record<string, string> = {}
+  const { login, session, mfa } = draft.value
+  if (login && !login.localEnabled && !login.domainEnabled)
+    errors.login = t('至少保留一种登录方式')
+  if (session && Number(session.idleTimeoutSeconds) >= Number(session.absoluteTimeoutSeconds))
+    errors.session = t('会话空闲时长必须小于会话最长时长')
+  if (mfa && Number(mfa.keyReminderDays) >= Number(mfa.keyRotationDays))
+    errors.mfa = t('提前提醒天数必须小于轮转周期')
+  for (const [group, fields] of Object.entries(draft.value)) {
+    if (Object.values(fields).includes(null))
+      errors[group] = t('请填写所有配置项')
+  }
+  return errors
+})
+async function refreshPolicy() {
+  if (!dirty.value || await confirmDiscard(t('刷新将丢失未保存的策略修改。')))
+    await load()
+}
+
 function numberValue(value: PolicyValue | null | undefined, secondsPerUnit = 1) {
   return typeof value === 'number'
     ? Number((value / secondsPerUnit).toFixed(durationPrecision))
@@ -408,20 +433,9 @@ function buildConfig() {
 
 async function save() {
   const config = buildConfig()
-  if (!config) {
-    notifications.$message?.warning(t('请填写所有配置项'))
-    return
-  }
-  if (!config.login.localEnabled && !config.login.domainEnabled) {
-    notifications.$message?.warning(t('至少保留一种登录方式'))
-    return
-  }
-  if (Number(config.session.idleTimeoutSeconds) >= Number(config.session.absoluteTimeoutSeconds)) {
-    notifications.$message?.warning(t('会话空闲时长必须小于会话最长时长'))
-    return
-  }
-  if (Number(config.mfa.keyReminderDays) >= Number(config.mfa.keyRotationDays)) {
-    notifications.$message?.warning(t('提前提醒天数必须小于轮转周期'))
+  const first = Object.keys(issues.value)[0]
+  if (first || !config) {
+    document.getElementById(`issue-${first}`)?.focus()
     return
   }
   await submit(revision => api.save(revision, config))

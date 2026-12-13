@@ -1,8 +1,9 @@
-import { generate, getRgbStr } from '@arco-design/color'
+import { getRgbStr } from '@arco-design/color'
 import { useColorMode } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed } from 'vue'
 import { defaultLayout, defaultPrimaryColor, naiveThemeOverrides } from '@/settings'
+import { primaryPalette } from '@/store/primaryPalette'
 import { updateFavicon } from '@/utils/favicon'
 
 function readSessionAppearance() {
@@ -53,26 +54,22 @@ export const useAppStore = defineStore('app', {
       this.primaryColor = color
     },
     setThemeColor(color = this.primaryColor, isDark = this.isDark) {
-      const colors = generate(color, {
-        list: true,
-        dark: isDark,
-      })
-      if (this.loadingPalette?.source !== color) {
-        // 首屏加载页在 Vue 启动前读取两种主色，以便自动模式跟随当前系统外观。
-        const otherModeColors = generate(color, { list: true, dark: !isDark })
+      const { primary, hover, pressed } = primaryPalette(color, isDark)
+      if (this.loadingPalette?.source !== color || this.loadingPalette?.[isDark ? 'dark' : 'light'] !== primary) {
+        const other = primaryPalette(color, !isDark).primary
         this.loadingPalette = {
           source: color,
-          light: isDark ? otherModeColors[5] : colors[5],
-          dark: isDark ? colors[5] : otherModeColors[5],
+          light: isDark ? other : primary,
+          dark: isDark ? primary : other,
         }
       }
-      document.body.style.setProperty('--primary-color', getRgbStr(colors[5]))
-      updateFavicon(getRgbStr(colors[5]))
-      this.naiveThemeOverrides.common = Object.assign(this.naiveThemeOverrides.common || {}, {
-        primaryColor: colors[5],
-        primaryColorHover: colors[4],
-        primaryColorSuppl: colors[4],
-        primaryColorPressed: colors[6],
+      document.body.style.setProperty('--primary-color', getRgbStr(primary))
+      updateFavicon(getRgbStr(primary))
+      Object.assign(this.naiveThemeOverrides.common, {
+        primaryColor: primary,
+        primaryColorHover: hover,
+        primaryColorSuppl: hover,
+        primaryColorPressed: pressed,
       })
     },
   },

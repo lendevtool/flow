@@ -44,7 +44,7 @@ public class AuditStartupValidator implements SmartInitializingSingleton {
         try {
             queries.probeTables();
         } catch (DataAccessException error) {
-            throw new IllegalStateException("审计表尚未就绪，请先执行 db/migration/2026-11-06-operation-audit.sql 增量迁移");
+            throw new IllegalStateException("审计表sys_audit_outbox,sys_operation_log,sys_operation_change尚未就绪，请先执行初始化SQL");
         }
         int entries = 0;
         for (String name : beans.getSingletonNames()) {

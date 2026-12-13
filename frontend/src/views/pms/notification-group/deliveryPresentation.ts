@@ -40,7 +40,7 @@ export function deliveryStatusTag(status: Status) {
   const info = statusInfo[status]
   return info
     ? h(NTag, { size: 'small', type: info.type }, () => t(info.label))
-    : status
+    : h(NTag, { size: 'small', type: 'default' }, () => t('状态待确认'))
 }
 
 export function deliveryKindLabel(kind: DeliveryKind) {

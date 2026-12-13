@@ -133,6 +133,7 @@ class FieldValidatorTest {
             "dataType":"BOOLEAN" | "false" | type.boolean |
             "dataType":"DATE" | 20260101 | type.date |
             "dataType":"DATE" | "2026-02-29" | date.format |
+            "dataType":"DATE" | "2100-02-29" | date.format |
             "dataType":"DATE" | "0999-12-31" | date.year |
             "dataType":"DATE","dateMin":"2026-01-01" | "2025-12-31" | min | 2026-01-01
             "dataType":"DATE","dateMax":"2026-01-01" | "2026-01-02" | max | 2026-01-01

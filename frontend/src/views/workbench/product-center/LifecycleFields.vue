@@ -70,6 +70,7 @@
         :disabled="disabled"
         placeholder=""
         @update:value="emit('change', field.code, $event === '' ? null : $event)"
+        @blur="emit('finish', field.code)"
       />
     </div>
   </div>
@@ -81,7 +82,7 @@ import { useId } from 'vue'
 import { t } from '@/i18n'
 
 const props = defineProps<{ fields: LifecycleField[], values: Values, readonly?: boolean, disabled?: boolean }>()
-const emit = defineEmits<{ change: [code: string, value: Value], upload: [code: string, file: File], download: [file: FileRef] }>()
+const emit = defineEmits<{ finish: [code: string], change: [code: string, value: Value], upload: [code: string, file: File], download: [file: FileRef] }>()
 const formId = useId()
 const booleanOptions = [
   {

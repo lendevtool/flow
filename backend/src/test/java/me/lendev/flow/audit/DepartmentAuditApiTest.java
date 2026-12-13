@@ -244,6 +244,33 @@ class DepartmentAuditApiTest extends ApiTestBase {
         assertEquals("编辑后人员", data(getJson(detailsPath, admin)).path("nameCn").asString());
     }
 
+    @Test
+    void disablingDepartmentClearsLeaderOnlyAfterChildrenAndMembersAreReleased() throws Exception {
+        var token = loginAsAdmin();
+        long parent = create(token, null, "停用测试总部");
+        long child = create(token, parent, "停用测试分部");
+        long user = createUser(token, "department_release");
+        String path = "/department/" + parent;
+        var disabled = map("parentId", null, "name", "停用测试总部", "sortOrder", 0, "enabled", false);
+        data(putJson(path + "/leader", token, map("userId", user)));
+        body(putJson(path, token, disabled), 400);
+        assertEquals(user, jdbc.queryForObject("SELECT leader_user_id FROM sys_department WHERE id=?", Long.class, parent));
+
+        data(putJson("/department/" + child, token,
+                map("parentId", parent, "name", "停用测试分部", "sortOrder", 0, "enabled", false)));
+        data(putJson("/department/members", token, map("userIds", List.of(user), "departmentId", parent)));
+        body(putJson(path, token, disabled), 400);
+        assertEquals(user, jdbc.queryForObject("SELECT leader_user_id FROM sys_department WHERE id=?", Long.class, parent));
+        assertTrue(jdbc.queryForObject("SELECT enabled FROM sys_department WHERE id=?", Boolean.class, parent));
+
+        data(putJson("/department/members", token, map("userIds", List.of(user), "departmentId", null)));
+        assertNull(jdbc.queryForObject("SELECT departmentId FROM `user` WHERE id=?", Long.class, user));
+        data(putJson(path, token, disabled));
+        assertFalse(jdbc.queryForObject("SELECT enabled FROM sys_department WHERE id=?", Boolean.class, parent));
+        assertNull(jdbc.queryForObject("SELECT leader_user_id FROM sys_department WHERE id=?", Long.class, parent));
+        assertEquals("SUCCESS", latest("system.department.update").path("result").asString());
+    }
+
     private ResultActions change(String token, String action, Long source, Long target, long user, long version) throws Exception {
         return postJson("/department/member-changes", token, map("action", action, "sourceDepartmentId", source,
                 "targetDepartmentId", target, "users", List.of(map("userId", user, "expectedVersion", version))));

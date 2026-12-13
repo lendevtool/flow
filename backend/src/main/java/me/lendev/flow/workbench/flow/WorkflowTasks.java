@@ -7,10 +7,11 @@ import static me.lendev.flow.workbench.flow.WorkflowRuns.conflict;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
@@ -28,9 +29,11 @@ import me.lendev.flow.workbench.flow.WorkflowRuntimeModels.Forward;
 import me.lendev.flow.workbench.flow.WorkflowRuntimeModels.ForwardResult;
 import me.lendev.flow.workbench.flow.WorkflowRuntimeModels.Identity;
 import me.lendev.flow.workbench.flow.WorkflowRuntimeModels.Receiver;
+import me.lendev.flow.workbench.flow.entity.FlowInstance;
 import me.lendev.flow.workbench.flow.entity.WorkflowAttempt;
 import me.lendev.flow.workbench.flow.entity.WorkflowDelegation;
 import me.lendev.flow.workbench.flow.entity.WorkflowTask;
+import me.lendev.flow.workbench.flow.mapper.WorkflowTaskMapper.ForwardCandidate;
 import me.lendev.flow.workbench.todo.TodoAuditHandler;
 import me.lendev.flow.workbench.todo.TodoConflictException;
 import me.lendev.flow.workbench.todo.TodoModels.Status;
@@ -163,8 +166,8 @@ class WorkflowTasks {
     }
 
     /**
-     * 补发时按实例锁重新确认任务仍可处理，并防止收件人重复。
-     * 单个待办失败不影响其余，结果逐条返回 CLOSED/ALREADY_FORWARDED/DENIED/FORWARDED。
+     * 按实例 ID 升序锁定本批涉及的全部实例，再锁委托，避免重叠批次交替等待。
+     * 逐条返回 CLOSED/ALREADY_FORWARDED/DENIED/FORWARDED，资源校验或写入异常时整批回滚。
      *
      * @throws TodoConflictException 委托已失效或受托人停用
      * @throws TodoNotFoundException 待办不存在或非本人主办任务
@@ -173,37 +176,69 @@ class WorkflowTasks {
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public List<ForwardResult> forward(long id, int actor, Forward input) {
         verifyForwarding(people.owned(id, actor));
-        var tasks = input.todoIds().stream().distinct().map(todo -> repository.byTodo(todo)
-                        .filter(task -> task.getAssigneeUserId() == actor && Identity.PRIMARY.name().equals(task.getIdentity()))
-                        .orElseThrow(TodoNotFoundException::new))
-                .sorted(Comparator.comparingLong(repository::flowId)).toList();
+        var ids = input.todoIds().stream().distinct().toList();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        var batches = groupCandidates(ids, actor);
+        var locked = new ArrayList<FlowInstance>(batches.size());
+        for (long flowId : batches.keySet()) {
+            locked.add(repository.find(flowId, true).orElseThrow(TodoNotFoundException::new));
+        }
+        var delegation = people.owned(id, actor, true);
+        verifyForwarding(delegation);
         var result = new ArrayList<ForwardResult>();
         var mail = new ArrayList<TaskTrigger>();
-        for (var original : tasks) {
-            var flow = runs.visible(repository.flowId(original), actor, true);
-            var delegation = people.owned(id, actor, true);
-            verifyForwarding(delegation);
-            var stored = flow.tasks().stream().filter(item -> item.getId().equals(original.getId())).findFirst().orElseThrow();
-            var attempt = flow.attempt(stored.getNodeInstanceId());
-            String outcome;
-            if (flow.row().getStatus() != RunStatus.RUNNING || !status(attempt, AttemptStatus.ACTIVE) || stored.getProcessedAt() != null) {
-                outcome = "CLOSED";
-            } else if (flow.tasksFor(attempt.getId()).stream().anyMatch(item -> item.getAssigneeUserId().equals(delegation.getDelegateUserId()))) {
-                outcome = "ALREADY_FORWARDED";
-            } else if (!runs.mayHandle(flow, delegation.getDelegateUserId())) {
-                outcome = "DENIED";
-            } else {
-                createTask(flow, attempt, new Receiver(delegation.getDelegateUserId(), Identity.DELEGATE, id),
-                        stored.getId(), AssignmentReason.NORMAL);
-                mail.addAll(flow.taskNoticeMails());
-                outcome = "FORWARDED";
+        for (var row : locked) {
+            var flow = runs.visible(row, actor);
+            for (var candidate : batches.get(row.getId())) {
+                String outcome = forwardOne(flow, candidate, actor, delegation);
+                result.add(new ForwardResult(candidate.todoId(), outcome));
+                log.info("委托待办转交，delegationId={}，todoId={}，结果={}", id, candidate.todoId(), outcome);
             }
-            result.add(new ForwardResult(stored.getTodoId(), outcome));
-            log.info("委托待办转交，delegationId={}，todoId={}，结果={}", id, stored.getTodoId(), outcome);
+            mail.addAll(flow.taskNoticeMails());
         }
-        // 先锁完涉及的实例，再锁场景，保持与单实例流转相同的加锁顺序。
         notices.enqueueTaskMails(mail, null);
         return List.copyOf(result);
+    }
+
+    /**
+     * 实例间按主键排序，实例内保留请求顺序。缺失或非本人主办的任务不能静默跳过。
+     */
+    private SortedMap<Long, List<ForwardCandidate>> groupCandidates(List<Long> ids, int actor) {
+        var candidates = repository.forwardCandidates(ids, actor).stream()
+                .collect(Collectors.toMap(ForwardCandidate::todoId, candidate -> candidate));
+        var grouped = new TreeMap<Long, List<ForwardCandidate>>();
+        for (long todo : ids) {
+            var candidate = candidates.get(todo);
+            if (candidate == null) {
+                throw new TodoNotFoundException();
+            }
+            grouped.computeIfAbsent(candidate.flowInstanceId(), ignored -> new ArrayList<>()).add(candidate);
+        }
+        return grouped;
+    }
+
+    private String forwardOne(WorkflowRun flow, ForwardCandidate candidate, int actor, WorkflowDelegation delegation) {
+        var task = flow.tasks().stream().filter(item -> item.getId() == candidate.taskId()
+                        && item.getTodoId() == candidate.todoId() && item.getNodeInstanceId() == candidate.nodeInstanceId()
+                        && item.getAssigneeUserId() == actor && Identity.PRIMARY.name().equals(item.getIdentity()))
+                .findFirst().orElseThrow(TodoNotFoundException::new);
+        var attempt = flow.attempt(task.getNodeInstanceId());
+        if (flow.row().getStatus() != RunStatus.RUNNING || !status(attempt, AttemptStatus.ACTIVE) || task.getProcessedAt() != null) {
+            return "CLOSED";
+        }
+        int delegate = delegation.getDelegateUserId();
+        if (flow.tasksFor(attempt.getId()).stream().anyMatch(item -> item.getAssigneeUserId() == delegate)) {
+            return "ALREADY_FORWARDED";
+        }
+        if (!runs.mayHandle(flow, delegate)) {
+            return "DENIED";
+        }
+        verifyForwarding(delegation);
+        createTask(flow, attempt, new Receiver(delegate, Identity.DELEGATE, delegation.getId()),
+                task.getId(), AssignmentReason.NORMAL);
+        return "FORWARDED";
     }
 
     private void verifyForwarding(WorkflowDelegation delegation) {

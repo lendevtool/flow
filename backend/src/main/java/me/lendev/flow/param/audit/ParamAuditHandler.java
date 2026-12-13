@@ -44,11 +44,11 @@ public class ParamAuditHandler implements AuditHandler {
         AuditOperation operation = method.getAnnotation(Audited.class).value();
         Class<?>[] expected = switch (operation) {
             case PARAM_GROUP_CREATE -> new Class<?>[]{ParamGroupRequest.class};
-            case PARAM_GROUP_UPDATE -> new Class<?>[]{Long.class, ParamGroupRequest.class};
+            case PARAM_GROUP_UPDATE -> new Class<?>[]{Long.class, ParamGroupRequest.class, Long.class};
             case PARAM_GROUP_DELETE -> new Class<?>[]{Long.class};
             case PARAM_GROUP_SORT -> new Class<?>[]{ParamSortRequest.class};
             case PARAM_ITEM_CREATE -> new Class<?>[]{Long.class, ParamItemRequest.class};
-            case PARAM_ITEM_UPDATE -> new Class<?>[]{Long.class, Long.class, ParamItemRequest.class};
+            case PARAM_ITEM_UPDATE -> new Class<?>[]{Long.class, Long.class, ParamItemRequest.class, Long.class};
             case PARAM_ITEM_DELETE -> new Class<?>[]{Long.class, Long.class};
             case PARAM_ITEM_SORT -> new Class<?>[]{Long.class, ParamSortRequest.class};
             default -> throw new IllegalStateException("参数审计操作绑定无效");

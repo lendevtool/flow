@@ -3,32 +3,19 @@ package me.lendev.flow.product;
 import static me.lendev.flow.product.ProductConfigurations.*;
 import static me.lendev.flow.product.ProductData.*;
 import static me.lendev.flow.product.ProductModels.*;
-import static me.lendev.flow.product.ProductRules.*;
 import static me.lendev.flow.product.ProductWorkflow.*;
 
-import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.TreeMap;
-import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import me.lendev.flow.audit.AuditParticipants;
-import me.lendev.flow.common.exception.BadRequestException;
 import me.lendev.flow.product.entity.ProductOperationRow;
-import me.lendev.flow.product.entity.ProductPriceRow;
 import me.lendev.flow.product.entity.ProductRow;
-import me.lendev.flow.product.entity.ProductSkuRow;
-import me.lendev.flow.workbench.flow.WorkflowBusinessService;
 import me.lendev.flow.workbench.flow.WorkflowBusinessService.Event;
-import me.lendev.flow.workbench.flow.WorkflowBusinessService.EventType;
-import me.lendev.flow.workbench.flow.WorkflowBusinessService.Start;
 import me.lendev.flow.workbench.flow.WorkflowBusinessService.Submission;
-import me.lendev.flow.workbench.todo.TodoConflictException;
+import me.lendev.flow.workbench.flow.WorkflowBusinessService;
 import me.lendev.flow.workbench.todo.TodoModels.Source;
 import me.lendev.flow.workbench.todo.TodoNotFoundException;
 import org.springframework.stereotype.Service;
@@ -45,14 +32,13 @@ import tools.jackson.databind.JsonNode;
  */
 @Service
 @RequiredArgsConstructor
-@Slf4j
 class ProductService {
 
-    private final ProductRepository repository;
-    private final ProductConfigurations configurations;
-    private final ProductData data;
-    private final ProductAccess access;
     private final WorkflowBusinessService workflows;
+    private final ProductRecords productRecords;
+    private final ProductCommandService productCommandService;
+    private final ProductOperationService productOperationService;
+    private final ProductWorkflowService productWorkflowService;
 
     /**
      * 创建商品并发起首发流程。
@@ -67,70 +53,7 @@ class ProductService {
      */
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public Summary create(Create request, int actor) {
-        var name = required(request.name(), 200, "商品名称");
-        var category = clean(request.category());
-        var brand = clean(request.brand());
-        var unit = clean(request.unit());
-        var values = data.values(name, category, brand, unit);
-        var fingerprint = data.hash(values);
-        var found = repository.createRequest(actor, request.requestKey(), false);
-        if (found != null) return existing(found, fingerprint);
-        var config = configurations.startDefinition(true);
-        // 配置行串行化同版本新建；锁定读可见前次已提交的幂等请求。
-        found = repository.createRequest(actor, request.requestKey(), true);
-        if (found != null) return existing(found, fingerprint);
-        var launch = repository.definition(id(config.id()), false);
-        var template = workflows.publishedBusinessTemplate(launch.getLaunchDefinitionId(), LAUNCH_TEMPLATE);
-        var row = new ProductRow();
-        row.setCode("P-" + UUID.randomUUID().toString().replace("-", "").toUpperCase(java.util.Locale.ROOT));
-        row.setName(name);
-        row.setCategoryCode(category);
-        row.setBrand(brand);
-        row.setUnit(unit);
-        row.setStatus(PENDING_LIST);
-        row.setLifecycleDefinitionId(launch.getId());
-        row.setLaunchDraftJson("{}");
-        row.setProfileJson("{}");
-        row.setCreateRequestKey(request.requestKey());
-        row.setCreateRequestHash(fingerprint);
-        row.setCreatedBy(actor);
-        row.setVersion(0L);
-        row.setCreatedAt(now());
-        row.setUpdatedAt(row.getCreatedAt());
-        try {
-            repository.insert(row);
-        } catch (org.springframework.dao.DuplicateKeyException e) {
-            found = repository.createRequest(actor, request.requestKey(), true);
-            if (found == null) throw e;
-            return existing(found, fingerprint);
-        }
-        var flow = workflows.startFromBusiness(launchSource(row.getId(), actor),
-                new Start("product-create:" + row.getId(), LAUNCH_TEMPLATE, template.revision(), row.getName(),
-                        retain(values, codes(launchSteps(config))), Map.of()));
-        row.setLaunchFlowInstanceId(flow.flowInstanceId());
-        repository.update(row);
-        log.info("商品已创建并发起首发流程，requestId={} productId={} code={} definitionId={} flowInstanceId={} actor={}",
-                AuditParticipants.currentRequestId(), row.getId(), row.getCode(), launch.getId(), flow.flowInstanceId(), actor);
-        return summary(row, launchSteps(config).getFirst().title());
-    }
-
-    /**
-     * 处理命中幂等记录的创建请求。
-     *
-     * @param row         已存在的商品行
-     * @param fingerprint 本次请求内容的摘要
-     * @return 商品摘要，进度为空
-     * @throws TodoConflictException 请求键相同但内容与首次不一致
-     */
-    private static Summary existing(ProductRow row, String fingerprint) {
-        if (!row.getCreateRequestHash().equals(fingerprint)) {
-            log.info("商品创建幂等请求内容不一致，requestId={} productId={} requestKey={}",
-                    AuditParticipants.currentRequestId(), row.getId(), row.getCreateRequestKey());
-            throw conflict("error.todo.request-key");
-        }
-        log.info("商品创建请求命中幂等记录，requestId={} productId={} requestKey={}",
-                AuditParticipants.currentRequestId(), row.getId(), row.getCreateRequestKey());
-        return summary(row, null);
+        return productCommandService.create(request, actor);
     }
 
     /**
@@ -149,128 +72,7 @@ class ProductService {
      */
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public OperationView startOperation(long productId, StartOperation request, int actor) {
-        var reason = required(request.reason(), 500, "申请原因");
-        var submittedFields = request.fields() == null ? Map.<String, JsonNode>of() : new TreeMap<>(request.fields());
-        var hash = data.hash(List.of(request.actionCode(), request.skuId() == null ? "" : request.skuId(), reason,
-                Boolean.TRUE.equals(request.confirmed()), submittedFields));
-        var product = product(productId, true);
-        var found = repository.operationRequest(productId, actor, request.requestKey());
-        if (found != null) {
-            if (!hash.equals(found.getRequestHash())) {
-                log.info("运维申请幂等请求内容不一致，requestId={} productId={} operationId={} requestKey={}",
-                        AuditParticipants.currentRequestId(), productId, found.getId(), request.requestKey());
-                throw conflict("error.todo.request-key");
-            }
-            log.info("运维申请命中幂等记录，requestId={} productId={} operationId={} requestKey={}",
-                    AuditParticipants.currentRequestId(), productId, found.getId(), request.requestKey());
-            return operationView(found, actionFor(found).title(), found.getStatus(), null);
-        }
-        if (!LISTED.equals(product.getStatus())) {
-            log.info("运维申请被拒绝：商品当前状态不可运维，requestId={} productId={} productStatus={} actionCode={}",
-                    AuditParticipants.currentRequestId(), productId, product.getStatus(), request.actionCode());
-            throw conflict("error.product.operation.unavailable");
-        }
-        var config = configurations.currentFor(repository.definition(product.getLifecycleDefinitionId(), false), true);
-        var node = ProductConfigurations.operation(config, request.actionCode());
-        if (node == null || !node.enabled() || node.templateId() == null || node.templateRevision() == null) {
-            log.info("运维申请被拒绝：当前配置版本未启用该运维节点，requestId={} productId={} actionCode={}",
-                    AuditParticipants.currentRequestId(), productId, request.actionCode());
-            throw bad("当前版本未启用该运维节点");
-        }
-        var first = node.steps().getFirst();
-        if (!access.hasRole(actor, first.roleCode())) {
-            log.info("运维申请被拒绝：发起人缺少办理角色，requestId={} productId={} actionCode={} roleCode={} actor={}",
-                    AuditParticipants.currentRequestId(), productId, request.actionCode(), first.roleCode(), actor);
-            throw conflict("error.product.operation.not-allowed");
-        }
-        var sku = selectedSku(product, node, request);
-        Long skuId = sku == null ? null : sku.getId();
-        if (repository.pending(productId, true).stream().anyMatch(item -> conflicts(item.getActionKind(), item.getSkuId(), node.kind(), skuId))) {
-            log.info("运维申请被拒绝：存在互斥的在途申请，requestId={} productId={} actionCode={} kind={} skuId={}",
-                    AuditParticipants.currentRequestId(), productId, request.actionCode(), node.kind(), skuId);
-            throw conflict("error.product.operation.conflict");
-        }
-        var initial = operationFields(submittedFields, first, node, sku, reason);
-        var row = new ProductOperationRow();
-        row.setProductId(productId);
-        row.setSkuId(skuId);
-        row.setActionCode(node.key());
-        row.setActionKind(node.kind());
-        row.setLifecycleDefinitionId(id(config.id()));
-        row.setStatus(WAITING);
-        row.setReason(reason);
-        row.setInputJson(data.write(initial));
-        row.setRequestKey(request.requestKey());
-        row.setRequestHash(hash);
-        row.setCreatedBy(actor);
-        row.setVersion(0L);
-        row.setCreatedAt(now());
-        row.setUpdatedAt(row.getCreatedAt());
-        repository.insert(row);
-        var source = operationSource(row.getId(), actor);
-        var flow = workflows.startFromBusiness(source, new Start("product-operation:" + row.getId(),
-                templateCode(node.kind()), node.templateRevision(), (product.getCode() + " · " + node.title()),
-                retain(initial, codes(node.steps())), Map.of()));
-        if (flow.definitionId() != node.templateId()) throw conflict("error.product.operation.template-conflict");
-        row.setFlowInstanceId(flow.flowInstanceId());
-        repository.update(row);
-        log.info("运维申请已发起，requestId={} productId={} operationId={} actionCode={} kind={} skuId={} flowInstanceId={} actor={}",
-                AuditParticipants.currentRequestId(), productId, row.getId(), node.key(), node.kind(), skuId,
-                flow.flowInstanceId(), actor);
-        var snapshot = workflows.readForBusiness(source, flow.flowInstanceId(), actor);
-        snapshot.tasks().stream().filter(task -> first.key().equals(task.nodeKey())).findFirst().ifPresent(task ->
-                workflows.submitForBusiness(source, flow.flowInstanceId(), actor, new Submission(
-                        "operation-fill:" + row.getId(), snapshot.instance().version(), task.todoId(), null, Map.of(), null)));
-        return operationView(row, node.title(), WAITING, null);
-    }
-
-    /**
-     * 校验并返回申请关联的 SKU。
-     *
-     * @param product 商品行
-     * @param node    运维节点
-     * @param request 发起请求
-     * @return 调价申请返回有效 SKU；下架申请返回 {@code null}
-     * @throws BadRequestException 下架未确认或携带 SKU，或调价 SKU 缺失、无效、不属于该商品或已停用
-     */
-    private ProductSkuRow selectedSku(ProductRow product, Operation node, StartOperation request) {
-        if (DELIST.equals(node.kind())) {
-            if (!Boolean.TRUE.equals(request.confirmed()) || request.skuId() != null)
-                throw bad("请确认商品下架后不可恢复");
-            return null;
-        }
-        var sku = request.skuId() == null ? null : repository.sku(id(request.skuId()));
-        if (sku == null || !Objects.equals(sku.getProductId(), product.getId()) || !"ACTIVE".equals(sku.getStatus())) {
-            throw bad("请选择此商品的有效 SKU");
-        }
-        return sku;
-    }
-
-    /**
-     * 校验发起表单并补全申请初始字段；SKU、价格类型和币种在发起时固定，后续步骤不可修改。
-     *
-     * @param fields    发起表单字段
-     * @param first     首个填报步骤
-     * @param operation 运维节点
-     * @param sku       关联 SKU，下架申请为 {@code null}
-     * @param reason    申请原因
-     * @return 申请初始字段
-     * @throws BadRequestException 表单包含不可填写的字段，或价格、币种、价格类型不合法
-     */
-    private Map<String, JsonNode> operationFields(Map<String, JsonNode> fields, Step first, Operation operation,
-                                                  ProductSkuRow sku, String reason) {
-        var permitted = new java.util.HashSet<>(first.editableFields());
-        permitted.addAll(List.of(PRICE, TYPE, CURRENCY, REASON));
-        if (!permitted.containsAll(fields.keySet())) throw bad("发起表单包含不可填写的字段");
-        var initial = new LinkedHashMap<>(fields);
-        initial.put(REASON, data.text(reason));
-        if (REPRICE.equals(operation.kind())) {
-            initial.put(SKU, data.text(sku.getCode()));
-            initial.put(TYPE, data.text(priceType(value(fields, TYPE, "RETAIL"))));
-            initial.put(CURRENCY, data.text(requiredCurrencyCode(value(fields, CURRENCY, "CNY"))));
-            initial.put(PRICE, data.text(amount(value(fields, PRICE, null)).toPlainString()));
-        }
-        return initial;
+        return productOperationService.startOperation(productId, request, actor);
     }
 
     /**
@@ -363,34 +165,7 @@ class ProductService {
      * @throws BadRequestException   字段或明细不合法，或运维流程提交了结构化资料
      */
     void prepare(Source source, Step step, Map<String, JsonNode> merged, JsonNode recordChanges, boolean completing) {
-        if (LAUNCH.equals(source.type())) {
-            var row = product(id(source.id()), true);
-            if (!PENDING_LIST.equals(row.getStatus())) throw conflict("error.product.launch.closed");
-            var initial = data.read(row.getLaunchDraftJson());
-            var records = data.mergeRecords(initial, recordChanges, recordPermissions(step.editableFields()));
-            if (completing) {
-                required(value(merged, NAME, row.getName()), 200, "商品名称");
-                optionalField(merged, CATEGORY, row.getCategoryCode(), 100, "商品分类");
-                optionalField(merged, BRAND, row.getBrand(), 100, "品牌");
-                var unit = optionalField(merged, UNIT, row.getUnit(), 32, "计量单位");
-                data.details(records, merged, unit, true);
-            }
-            if (!initial.equals(records)) {
-                row.setLaunchDraftJson(data.write(records));
-                touch(row);
-                repository.update(row);
-                log.info("首发结构化资料草稿已保存，requestId={} productId={} stepKey={} completing={}",
-                        AuditParticipants.currentRequestId(), row.getId(), step.key(), completing);
-            }
-            return;
-        }
-        if (recordChanges != null && !recordChanges.isNull()) throw bad("运维不接受首发结构化资料");
-        if (!completing) return;
-        var row = repository.operation(id(source.id()), false);
-        if (row == null || !WAITING.equals(row.getStatus())) throw conflict("error.product.operation.closed");
-        var initial = data.map(row.getInputJson());
-        required(value(merged, REASON, row.getReason()), 500, "申请原因");
-        if (REPRICE.equals(row.getActionKind())) amount(value(merged, PRICE, value(initial, PRICE, null)));
+        productWorkflowService.prepare(source, step, merged, recordChanges, completing);
     }
 
     /**
@@ -403,174 +178,7 @@ class ProductService {
      */
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public void apply(Event event) {
-        if (LAUNCH.equals(event.source().type())) {
-            applyLaunch(event);
-        } else if (OPERATION.equals(event.source().type())) {
-            applyOperation(event);
-        }
-    }
-
-    /**
-     * 应用首发流程事件：流程办结时写入 SKU、价格并上架。
-     *
-     * @param event 流程事件
-     */
-    private void applyLaunch(Event event) {
-        var row = product(id(event.source().id()), true);
-        if (!matches(row.getLaunchFlowInstanceId(), event) || !PENDING_LIST.equals(row.getStatus())
-                || row.getLastLaunchEventId() != null && row.getLastLaunchEventId() >= id(event.eventId())) {
-            log.info("首发流程事件未应用，requestId={} productId={} eventId={} eventType={} productStatus={} flowInstanceId={}",
-                    AuditParticipants.currentRequestId(), row.getId(), event.eventId(), event.eventType(), row.getStatus(),
-                    row.getLaunchFlowInstanceId());
-            return;
-        }
-        var config = repository.definition(row.getLifecycleDefinitionId(), false);
-        if (config == null || !Objects.equals(config.getLaunchDefinitionId(), id(event.definitionId()))) {
-            log.info("首发流程事件与商品配置不匹配，已忽略，requestId={} productId={} eventId={} eventDefinitionId={}",
-                    AuditParticipants.currentRequestId(), row.getId(), event.eventId(), event.definitionId());
-            return;
-        }
-        row.setLastLaunchEventId(id(event.eventId()));
-        if (event.eventType() == EventType.COMPLETED) {
-            var values = event.fields() == null ? Map.<String, JsonNode>of() : event.fields();
-            row.setName(required(value(values, NAME, row.getName()), 200, "商品名称"));
-            row.setCategoryCode(optionalField(values, CATEGORY, row.getCategoryCode(), 100, "商品分类"));
-            row.setBrand(optionalField(values, BRAND, row.getBrand(), 100, "品牌"));
-            row.setUnit(optionalField(values, UNIT, row.getUnit(), 32, "计量单位"));
-            var records = data.read(row.getLaunchDraftJson());
-            var details = data.details(records, values, row.getUnit(), true);
-            var activeAt = now();
-            var skuIds = new LinkedHashMap<String, Long>();
-            for (var item : details.skus()) {
-                var sku = new ProductSkuRow();
-                sku.setProductId(row.getId());
-                sku.setCode(item.code());
-                sku.setSpecification(item.specification());
-                sku.setUnit(item.unit());
-                sku.setStatus("ACTIVE");
-                sku.setVersion(0L);
-                sku.setCreatedAt(activeAt);
-                sku.setUpdatedAt(activeAt);
-                repository.insert(sku);
-                skuIds.put(item.key(), sku.getId());
-            }
-            details.prices().forEach(price -> insertPrice(skuIds.get(price.skuKey()), price.type(), price.currency(), price.amount(), activeAt, null));
-            var profile = new LinkedHashMap<String, Object>(values);
-            profile.put("records", records);
-            row.setProfileJson(data.write(profile));
-            row.setStatus(LISTED);
-            row.setListedAt(activeAt);
-            log.info("首发流程已完成并上架，requestId={} productId={} flowInstanceId={} eventId={} skuCount={} priceCount={}",
-                    AuditParticipants.currentRequestId(), row.getId(), row.getLaunchFlowInstanceId(), event.eventId(),
-                    details.skus().size(), details.prices().size());
-        }
-        touch(row);
-        repository.update(row);
-    }
-
-    /**
-     * 应用运维流程事件：取消时仅结案，办结时生效调价或下架结果。
-     *
-     * @param event 流程事件
-     */
-    private void applyOperation(Event event) {
-        var prior = repository.operation(id(event.source().id()), false);
-        if (prior == null) return;
-        var product = product(prior.getProductId(), true);
-        var row = repository.operation(prior.getId(), true);
-        if (!matches(row.getFlowInstanceId(), event) || !WAITING.equals(row.getStatus())
-                || row.getLastWorkflowEventId() != null && row.getLastWorkflowEventId() >= id(event.eventId())) {
-            log.info("运维申请事件未应用，requestId={} operationId={} productId={} eventId={} eventType={} operationStatus={}",
-                    AuditParticipants.currentRequestId(), row.getId(), row.getProductId(), event.eventId(), event.eventType(),
-                    row.getStatus());
-            return;
-        }
-        if (!Objects.equals(actionFor(row).templateId(), id(event.definitionId()))) {
-            log.info("运维申请事件与流程模板不匹配，已忽略，requestId={} operationId={} eventId={} eventDefinitionId={}",
-                    AuditParticipants.currentRequestId(), row.getId(), event.eventId(), event.definitionId());
-            return;
-        }
-        row.setLastWorkflowEventId(id(event.eventId()));
-        var at = now();
-        if (event.eventType() == EventType.CANCELLED) {
-            row.setStatus(CANCELLED);
-            log.info("运维申请已取消，requestId={} operationId={} productId={} kind={} eventId={}",
-                    AuditParticipants.currentRequestId(), row.getId(), row.getProductId(), row.getActionKind(), event.eventId());
-        } else if (event.eventType() == EventType.COMPLETED) {
-            at = completeOperation(product, row, event.fields(), at);
-            log.info("运维申请已生效，requestId={} operationId={} productId={} kind={} skuId={} eventId={}",
-                    AuditParticipants.currentRequestId(), row.getId(), row.getProductId(), row.getActionKind(), row.getSkuId(),
-                    event.eventId());
-        }
-        row.setClosedAt(at);
-        row.setUpdatedAt(at);
-        row.setVersion(row.getVersion() + 1);
-        repository.update(row);
-    }
-
-    /**
-     * 生效运维申请结果：调价时关闭旧价格并追加新价格，下架时将商品置为已下架。
-     *
-     * @param product 商品行
-     * @param row     运维申请行
-     * @param fields  流程办结时的字段值，可为 {@code null}
-     * @param at      生效时间；与旧价格生效时间相同时顺延 1 毫秒以保证区间先后
-     * @return 实际生效时间
-     * @throws TodoConflictException 商品已不处于已上架状态
-     * @throws BadRequestException   申请原因、价格、币种或价格类型不合法
-     */
-    private LocalDateTime completeOperation(ProductRow product, ProductOperationRow row,
-                                            Map<String, JsonNode> fields, LocalDateTime at) {
-        if (!LISTED.equals(product.getStatus())) throw conflict("error.product.operation.state-changed");
-        var initial = data.map(row.getInputJson());
-        var result = new LinkedHashMap<>(initial);
-        if (fields != null) result.putAll(fields);
-        row.setReason(required(value(result, REASON, row.getReason()), 500, "申请原因"));
-        if (REPRICE.equals(row.getActionKind())) {
-            String type = priceType(value(initial, TYPE, null));
-            String currency = requiredCurrencyCode(value(initial, CURRENCY, null));
-            var amount = amount(value(result, PRICE, null));
-            var old = repository.currentPrice(row.getSkuId(), type, currency);
-            if (old != null) {
-                if (!at.isAfter(old.getValidFrom())) at = old.getValidFrom().plus(1, ChronoUnit.MILLIS);
-                old.setValidTo(at);
-                repository.update(old);
-            }
-            insertPrice(row.getSkuId(), type, currency, amount, at, row.getId());
-            log.info("商品调价已生效，requestId={} operationId={} skuId={} priceType={} currency={} amount={} validFrom={}",
-                    AuditParticipants.currentRequestId(), row.getId(), row.getSkuId(), type, currency, amount, at);
-        } else {
-            product.setStatus(DELISTED);
-            product.setDelistedAt(at);
-        }
-        row.setStatus(APPLIED);
-        row.setAppliedAt(at);
-        row.setResultJson(data.write(result));
-        touch(product);
-        repository.update(product);
-        return at;
-    }
-
-    /**
-     * 追加一条价格记录。
-     *
-     * @param sku       SKU ID
-     * @param type      价格类型
-     * @param currency  币种编码
-     * @param amount    金额
-     * @param at        生效开始时间
-     * @param operation 来源运维申请 ID；首发初始价格为 {@code null}
-     */
-    private void insertPrice(long sku, String type, String currency, java.math.BigDecimal amount, LocalDateTime at, Long operation) {
-        var row = new ProductPriceRow();
-        row.setSkuId(sku);
-        row.setPriceType(type);
-        row.setCurrency(currency);
-        row.setAmount(amount);
-        row.setValidFrom(at);
-        row.setSourceOperationId(operation);
-        row.setCreatedAt(at);
-        repository.insert(row);
+        productWorkflowService.apply(event);
     }
 
     /**
@@ -582,9 +190,7 @@ class ProductService {
      * @throws TodoNotFoundException 商品不存在
      */
     ProductRow product(long id, boolean lock) {
-        var row = repository.product(id, lock);
-        if (row == null) throw new TodoNotFoundException();
-        return row;
+        return productRecords.product(id, lock);
     }
 
     /**
@@ -596,9 +202,7 @@ class ProductService {
      * @throws TodoNotFoundException 申请不存在或不属于该商品
      */
     ProductOperationRow operation(long id, long product) {
-        var row = repository.operation(id, false);
-        if (row == null || !Objects.equals(row.getProductId(), product)) throw new TodoNotFoundException();
-        return row;
+        return productRecords.operation(id, product);
     }
 
     /**
@@ -609,9 +213,7 @@ class ProductService {
      * @throws TodoNotFoundException 申请绑定的配置修订或其中的运维节点不存在
      */
     Operation actionFor(ProductOperationRow row) {
-        var action = ProductConfigurations.operation(configurations.detail(row.getLifecycleDefinitionId()), row.getActionCode());
-        if (action == null) throw new TodoNotFoundException();
-        return action;
+        return productRecords.actionFor(row);
     }
 
     /**
@@ -647,39 +249,9 @@ class ProductService {
      * @param configured 允许的字段编码
      * @return 过滤后的字段值
      */
-    private static Map<String, JsonNode> retain(Map<String, JsonNode> fields, List<String> configured) {
+    static Map<String, JsonNode> retain(Map<String, JsonNode> fields, List<String> configured) {
         var retained = new LinkedHashMap<>(fields);
         retained.keySet().retainAll(configured);
         return retained;
-    }
-
-    /**
-     * 判断事件是否属于指定流程实例。
-     *
-     * @param instance 记录的流程实例 ID
-     * @param event    流程事件
-     * @return 两者一致时返回 {@code true}
-     */
-    private static boolean matches(Long instance, Event event) {
-        return instance != null && instance == id(event.flowInstanceId());
-    }
-
-    /**
-     * 递增数据版本并刷新更新时间。
-     *
-     * @param row 商品行
-     */
-    private static void touch(ProductRow row) {
-        row.setVersion(row.getVersion() + 1);
-        row.setUpdatedAt(now());
-    }
-
-    /**
-     * 当前应用时间，截断到毫秒以与数据库精度一致。
-     *
-     * @return 当前时间
-     */
-    private static LocalDateTime now() {
-        return LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS);
     }
 }

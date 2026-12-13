@@ -36,7 +36,7 @@ public class FieldAuditHandler implements AuditHandler {
     public void validate(Method method) {
         switch (method.getAnnotation(Audited.class).value()) {
             case FIELD_CREATE -> PmsAuditSnapshots.bindingResult(method, Long.class, Config.class);
-            case FIELD_UPDATE -> PmsAuditSnapshots.binding(method, Long.class, Config.class);
+            case FIELD_UPDATE -> PmsAuditSnapshots.binding(method, Long.class, Config.class, Long.class);
             case FIELD_DELETE -> PmsAuditSnapshots.binding(method, Long.class);
             default -> throw new IllegalStateException("字段操作未注册");
         }

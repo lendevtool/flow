@@ -10,7 +10,7 @@
     <div class="h-full flex flex-col">
       <n-alert v-if="metadataFailed || listFailed" type="error" class="mb-12 shrink-0">
         {{ t('加载失败') }}
-        <NButton text @click="reload">
+        <NButton text @click="retryFailed">
           {{ t('重试') }}
         </NButton>
       </n-alert>
@@ -20,6 +20,8 @@
       <MeCrud
         ref="table"
         v-model:query-items="queryItems"
+        list-code="FieldMgt"
+        failure-mode="external"
         :scroll-x="1100"
         :page-size="20"
         :columns="columns"
@@ -41,6 +43,7 @@
 
     <FieldEditor
       v-if="editor"
+      :key="editor.row?.id"
       :initial="editor.row"
       :readonly="editor.readonly"
       :metadata="metadata"
@@ -58,10 +61,10 @@
 
 <script setup lang="ts">
 import type { DataTableColumns } from 'naive-ui'
-import type { FieldDefinition, Metadata } from './api'
+import type { FieldDefinition, FieldEditSnapshot, Metadata } from './api'
 import type { DataType } from './model'
 import { NButton, NTag } from 'naive-ui'
-import { computed, h, onMounted, ref } from 'vue'
+import { computed, h, onMounted, onScopeDispose, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import TableActions from '@/components/common/TableActions.vue'
 import MeCrud from '@/components/me/crud/index.vue'
@@ -90,7 +93,7 @@ const listFailed = ref(false)
 const metadataFailed = ref(false)
 const metadataLoaded = ref(false)
 const metadata = ref<Metadata>({ types: [], formats: [], characters: [] })
-const editor = ref<{ row: FieldDefinition | null, readonly: boolean } | null>(null)
+const editor = ref<{ row: FieldDefinition | FieldEditSnapshot | null, readonly: boolean } | null>(null)
 const testing = ref<FieldDefinition | null>(null)
 
 const hasAvailableTypes = computed(() => metadata.value.types.some(option => option.enable && isDataType(option.code)))
@@ -227,6 +230,13 @@ function loadFields(params: Filters & { pageNo: number, pageSize: number }) {
   })
 }
 
+function retryFailed() {
+  if (metadataFailed.value)
+    void loadMetadata()
+  if (listFailed.value)
+    void table.value?.retry()
+}
+
 function reload() {
   void loadMetadata()
   void table.value?.handleSearch()
@@ -234,14 +244,31 @@ function reload() {
 
 onMounted(reload)
 
-function openEditor(row: FieldDefinition | null, readonly = false) {
-  editor.value = { row, readonly }
+let editRequest = 0
+onScopeDispose(() => {
+  editRequest++
+})
+
+async function openEditor(row: FieldDefinition | null, readonly = false) {
+  const sequence = ++editRequest
+  if (!row || readonly) {
+    editor.value = { row, readonly }
+    return
+  }
+  try {
+    const { data } = await api.edit(row.id)
+    if (sequence === editRequest)
+      editor.value = { row: data, readonly }
+  }
+  catch {
+    // 拦截器提示读取失败，不能改用列表中的旧配置。
+  }
 }
 
 function saved() {
   editor.value = null
   window.$message.success(t('操作成功'))
-  void table.value?.handleSearch(true)
+  void table.value?.refresh()
 }
 
 function confirmRemove(row: FieldDefinition) {
@@ -258,7 +285,7 @@ function confirmRemove(row: FieldDefinition) {
       try {
         await api.remove(row.id)
         window.$message.success(t('操作成功'))
-        await table.value?.handleSearch(true)
+        await table.value?.refresh()
       }
       catch {
         return false

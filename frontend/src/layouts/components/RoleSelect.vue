@@ -38,6 +38,7 @@
 import api from '@/api'
 import { MeModal } from '@/components'
 import { useModal } from '@/composables'
+import { canLeaveEditor } from '@/composables/useDirtyGuard'
 import { t } from '@/i18n'
 import { navigationLabel } from '@/i18n/navigation'
 import { useAuthStore, useUserStore } from '@/store'
@@ -56,6 +57,8 @@ function open(options) {
 }
 
 async function setCurrentRole() {
+  if (!(await canLeaveEditor()))
+    return
   try {
     okLoading.value = true
     const { data } = await api.switchCurrentRole(roleCode.value)
@@ -72,6 +75,8 @@ async function setCurrentRole() {
 }
 
 async function logout() {
+  if (!(await canLeaveEditor()))
+    return
   await api.logout()
   authStore.logout()
   modalRef.value?.close()
