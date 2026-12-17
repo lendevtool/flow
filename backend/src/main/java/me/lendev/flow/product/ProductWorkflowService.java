@@ -34,7 +34,7 @@ import tools.jackson.databind.JsonNode;
 class ProductWorkflowService {
     private final ProductRepository repository;
     private final ProductData data;
-    private final ProductRecords records;
+    private final ProductRecords productRecords;
     private final ProductTime time;
 
     /**
@@ -54,7 +54,7 @@ class ProductWorkflowService {
      */
     void prepare(Source source, Step step, Map<String, JsonNode> merged, JsonNode recordChanges, boolean completing) {
         if (LAUNCH.equals(source.type())) {
-            var row = records.product(id(source.id()), true);
+            var row = productRecords.product(id(source.id()), true);
             if (!PENDING_LIST.equals(row.getStatus())) throw conflict("error.product.launch.closed");
             var initial = data.read(row.getLaunchDraftJson());
             var records = data.mergeRecords(initial, recordChanges, recordPermissions(step.editableFields()));
@@ -105,7 +105,7 @@ class ProductWorkflowService {
      * @param event 流程事件
      */
     private void applyLaunch(Event event) {
-        var row = records.product(id(event.source().id()), true);
+        var row = productRecords.product(id(event.source().id()), true);
         if (!matches(row.getLaunchFlowInstanceId(), event) || !PENDING_LIST.equals(row.getStatus())
                 || row.getLastLaunchEventId() != null && row.getLastLaunchEventId() >= id(event.eventId())) {
             log.info("首发流程事件未应用，requestId={} productId={} eventId={} eventType={} productStatus={} flowInstanceId={}",
@@ -165,7 +165,7 @@ class ProductWorkflowService {
     private void applyOperation(Event event) {
         var prior = repository.operation(id(event.source().id()), false);
         if (prior == null) return;
-        var product = records.product(prior.getProductId(), true);
+        var product = productRecords.product(prior.getProductId(), true);
         var row = repository.operation(prior.getId(), true);
         if (!matches(row.getFlowInstanceId(), event) || !WAITING.equals(row.getStatus())
                 || row.getLastWorkflowEventId() != null && row.getLastWorkflowEventId() >= id(event.eventId())) {
@@ -174,7 +174,7 @@ class ProductWorkflowService {
                     row.getStatus());
             return;
         }
-        if (!Objects.equals(records.actionFor(row).templateId(), id(event.definitionId()))) {
+        if (!Objects.equals(productRecords.actionFor(row).templateId(), id(event.definitionId()))) {
             log.info("运维申请事件与流程模板不匹配，已忽略，requestId={} operationId={} eventId={} eventDefinitionId={}",
                     AuditParticipants.currentRequestId(), row.getId(), event.eventId(), event.definitionId());
             return;

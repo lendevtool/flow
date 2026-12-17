@@ -1,6 +1,5 @@
 package me.lendev.flow.product;
 
-import static me.lendev.flow.product.ProductConfigurations.*;
 import static me.lendev.flow.product.ProductData.*;
 import static me.lendev.flow.product.ProductModels.*;
 import static me.lendev.flow.product.ProductWorkflow.*;

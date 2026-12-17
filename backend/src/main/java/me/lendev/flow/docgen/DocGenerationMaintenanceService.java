@@ -100,9 +100,8 @@ class DocGenerationMaintenanceService {
      * 恢复事务成功提交后才登记冲突文件的回收，登记失败仍可由后续扫描处理。
      */
     private boolean recoverOne(long id, LocalDateTime cutoff, LocalDateTime time) {
-        var unused = transactions.execute(status -> recoverLocked(id, cutoff, time));
-        if (unused == null) return false;
-        for (var file : unused) {
+        var recovery = Objects.requireNonNull(transactions.execute(status -> recoverLocked(id, cutoff, time)));
+        for (var file : recovery.unused()) {
             try {
                 files.discard(GENERATION, id, file.documentId(), file.id(), 0);
             } catch (RuntimeException failure) {
@@ -110,19 +109,25 @@ class DocGenerationMaintenanceService {
                         id, file.id(), failure.getClass().getSimpleName());
             }
         }
-        return true;
+        return recovery.processed();
     }
 
-    private List<DocumentCenter.Version> recoverLocked(long id, LocalDateTime cutoff, LocalDateTime time) {
+    /** 跳过已变化的记录和成功采纳唯一成品都无需回收文件，维护统计需区分二者。 */
+    private record Recovery(boolean processed, List<DocumentCenter.Version> unused) {
+    }
+
+    private Recovery recoverLocked(long id, LocalDateTime cutoff, LocalDateTime time) {
         var row = repository.lockForMaintenance(id);
-        if (row == null || !RUNNING.equals(row.getStatus()) || row.getCreatedAt().isAfter(cutoff)) return null;
+        if (row == null || !RUNNING.equals(row.getStatus()) || row.getCreatedAt().isAfter(cutoff)) {
+            return new Recovery(false, List.of());
+        }
         var ready = files.readyGeneration(id, 0);
         if (ready.size() == 1) {
             completion.accept(row, ready.getFirst(), 0, time);
-            return List.of();
+            return new Recovery(true, List.of());
         }
         completion.fail(row, ready.isEmpty() ? "GENERATION_TIMEOUT" : "GENERATION_OUTPUT_CONFLICT", time);
-        return ready;
+        return new Recovery(true, ready);
     }
 
     private boolean reclaimOne(DocumentGenerationFiles.Unadopted item) {

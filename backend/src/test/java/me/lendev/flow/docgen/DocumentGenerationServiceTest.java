@@ -79,7 +79,7 @@ class DocumentGenerationServiceTest {
         return version;
     }
 
-    private static DocGenRecord record(String status) {
+    private static DocGenRecord generationRecord(String status) {
         var row = new DocGenRecord();
         row.setId(41L);
         row.setTemplateVersionId(2L);
@@ -115,7 +115,7 @@ class DocumentGenerationServiceTest {
     @Test
     void duplicateInsertRechecksOriginalOnlyAfterRollback() {
         var version = published();
-        var original = record(SUCCEEDED);
+        var original = generationRecord(SUCCEEDED);
         when(repository.byRequest(USER, KEY)).thenReturn(null, original);
         doAnswer(call -> {
             DocGenRecord attempt = call.getArgument(0);
@@ -146,7 +146,7 @@ class DocumentGenerationServiceTest {
     @ParameterizedTest
     @CsvSource({"SUCCEEDED,61,false", "SUCCEEDED,62,true", "FAILED,,true"})
     void concurrentTerminalResultIsAuthoritative(String status, Long adopted, boolean discard) {
-        var terminal = record(status);
+        var terminal = generationRecord(status);
         terminal.setOutputVersionId(adopted);
         upload(terminal);
         var result = generate();
@@ -160,7 +160,7 @@ class DocumentGenerationServiceTest {
 
     @Test
     void failedFinalWriteRollsBackBindingAndRetainsUploadForRecovery() {
-        var locked = record(RUNNING);
+        var locked = generationRecord(RUNNING);
         upload(locked);
         when(repository.finish(locked)).thenReturn(0);
         var result = generate();
@@ -179,7 +179,7 @@ class DocumentGenerationServiceTest {
 
     @Test
     void lateRenderingFailureCannotOverwriteRecoveredSuccess() {
-        var locked = record(SUCCEEDED);
+        var locked = generationRecord(SUCCEEDED);
         locked.setOutputVersionId(62L);
         var version = reserve(locked);
         when(graph.render(version, INPUT, 7)).thenThrow(new IllegalStateException("render"));
@@ -194,7 +194,7 @@ class DocumentGenerationServiceTest {
     @ParameterizedTest
     @ValueSource(strings = {"FILE_TOO_LARGE", "TEMPLATE_NOT_FOUND", "UNSUPPORTED_FILE_TYPE", "RENDER_FAILED"})
     void renderErrorsAreRecordedOnceWithoutUploading(String expected) {
-        var locked = record(RUNNING);
+        var locked = generationRecord(RUNNING);
         var version = reserve(locked);
         var render = when(graph.render(version, INPUT, 7));
         switch (expected) {
@@ -218,7 +218,7 @@ class DocumentGenerationServiceTest {
 
     @Test
     void missingForeignAndIncompleteGenerationsNeverReachFileStorage() {
-        var running = record(RUNNING);
+        var running = generationRecord(RUNNING);
         when(repository.generation(41, false)).thenReturn(null, running);
         var writer = mock(DocumentCenter.Download.class);
         var app = Actor.app(7);

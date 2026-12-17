@@ -131,6 +131,7 @@ class WorkflowNoticeProgressTest {
             case "finished" -> row.setStatus(Status.DONE);
             case "reclaimed" -> row.setLeaseToken("other");
             case "expired" -> row.setLeaseExpiresAt(NOW);
+            default -> throw new IllegalArgumentException("未知租约场景 " + reason);
         }
         assertThrows(WorkflowNoticeProgress.LeaseLost.class, () -> progress.publish(claim, 7));
         assertFalse(progress.finish(claim, null));

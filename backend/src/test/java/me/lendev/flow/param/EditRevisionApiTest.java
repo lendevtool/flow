@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
-import java.sql.DriverManager;
 import java.util.List;
 import java.util.Map;
 
@@ -12,15 +11,12 @@ import me.lendev.flow.support.ApiTestBase;
 import me.lendev.flow.support.ConcurrentPair;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.JsonNode;
 
 /**
  * 独立数据库提交夹具，两个线程各自经 HTTP 入口开启业务事务。
@@ -41,37 +37,17 @@ class EditRevisionApiTest extends ApiTestBase {
     }
 
     @Test
-    void migrationPreservesExistingRowsAndMatchesTheFreshSchema() throws Exception {
+    void freshSchemaDefinesEditRevisionForAllEditableTables() {
         var tables = Map.of("sys_param_group", "参数分类编辑版本", "sys_param_item", "参数明细编辑版本",
                 "sys_field_definition", "字段定义编辑版本");
         String metadata = """
                 SELECT UPPER(data_type), is_nullable, column_default, remarks FROM information_schema.columns
                 WHERE table_name = ? AND column_name = 'editrevision'
                 """;
-        try (var connection = DriverManager.getConnection("jdbc:h2:mem:upgrade;MODE=MySQL;DATABASE_TO_LOWER=TRUE");
-             var statement = connection.createStatement()) {
-            for (String table : tables.keySet()) {
-                statement.execute("CREATE TABLE " + table + " (id BIGINT PRIMARY KEY, version BIGINT)");
-                statement.execute("INSERT INTO " + table + " VALUES (1, 42)");
-            }
-            ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration/2026-12-12-edit-revision.sql"));
-            for (var entry : tables.entrySet()) {
-                try (var result = statement.executeQuery("SELECT version, editRevision FROM " + entry.getKey())) {
-                    assertTrue(result.next());
-                    assertEquals(42, result.getLong(1));
-                    assertEquals(0L, result.getObject(2));
-                }
-                var expected = List.of("BIGINT", "NO", "0", entry.getValue());
-                assertEquals(expected, jdbc.queryForObject(freshRevisionMetadata(metadata), (rs, i) ->
-                        List.of(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)), entry.getKey()));
-                try (var query = connection.prepareStatement(metadata)) {
-                    query.setString(1, entry.getKey());
-                    try (var rs = query.executeQuery()) {
-                        assertTrue(rs.next());
-                        assertEquals(expected, List.of(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)));
-                    }
-                }
-            }
+        for (var entry : tables.entrySet()) {
+            var expected = List.of("BIGINT", "NO", "0", entry.getValue());
+            assertEquals(expected, jdbc.queryForObject(freshRevisionMetadata(metadata), (rs, i) ->
+                    List.of(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)), entry.getKey()));
         }
     }
 

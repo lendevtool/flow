@@ -48,7 +48,7 @@ class MysqlDocumentIT extends DocGenerationMaintenanceTest {
     void uploadedFileIsBoundOnceAcrossCompletionAndRecovery(boolean concurrent) throws Exception {
         database.update("DELETE FROM doc_document_version WHERE id=12 AND documentId=3");
         database.update("DELETE FROM doc_document WHERE id=3");
-        record(501, true);
+        insertRecord(501, true);
         database.update("INSERT INTO doc_document(id,name,createdBy,updatedBy) VALUES (3,'生成结果',1,1)");
         database.update("""
                 INSERT INTO doc_document_version(id,documentId,versionDate,dailySequence,originalFileName,

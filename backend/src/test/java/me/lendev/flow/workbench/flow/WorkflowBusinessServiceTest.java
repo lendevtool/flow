@@ -36,9 +36,9 @@ class WorkflowBusinessServiceTest {
     private final WorkflowBusinessInstances instances = mock(WorkflowBusinessInstances.class);
     private final WorkflowBusinessRegistry modules = mock(WorkflowBusinessRegistry.class);
     private final WorkflowBusinessSource module = mock(WorkflowBusinessSource.class);
-    private final WorkflowBusinessService service = new WorkflowBusinessService(lifecycle,
-            mock(WorkflowBusinessTemplates.class), instances, mock(WorkflowRuntimeService.class), modules,
-            VALIDATION.getValidator());
+    private final WorkflowBusinessService service = new WorkflowBusinessService(
+            new WorkflowBusinessLifecycle(lifecycle, modules), mock(WorkflowBusinessTemplates.class), instances,
+            mock(WorkflowRuntimeService.class), VALIDATION.getValidator());
     private final FlowRepository repository = mock(FlowRepository.class);
     private final FlowService fixed = new FlowService(repository, mock(FlowStarter.class), mock(TodoService.class),
             mock(TodoSchedule.class), new JsonMapper(), VALIDATION.getValidator(), List.of(module));

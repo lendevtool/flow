@@ -78,7 +78,7 @@ class DocGenerationMaintenanceTest {
         jdbc.update("DELETE FROM biz_doc_generation WHERE templateVersionId = 101");
     }
 
-    void record(long id, boolean running) {
+    void insertRecord(long id, boolean running) {
         jdbc.update("""
                         INSERT INTO biz_doc_generation (id, templateVersionId, createdByAppId, requestKey, requestHash,
                             inputJson, status, errorCode, createdAt, finishedAt) VALUES (?, 101, 42, ?, ?, ?, ?, ?, ?, ?)
@@ -96,7 +96,7 @@ class DocGenerationMaintenanceTest {
 
     @Test
     void failingFirstPageRollsBackButDoesNotStarveLaterRows() {
-        for (int id = 1; id <= 101; id++) record(id, false);
+        for (int id = 1; id <= 101; id++) insertRecord(id, false);
         doThrow(new IllegalStateException("audit unavailable")).when(audit)
                 .generation(eq(DOCGEN_PURGE_INPUT), longThat(id -> id <= 100), anyMap());
         try (var sample = probe.start()) {
@@ -116,7 +116,7 @@ class DocGenerationMaintenanceTest {
 
     @Test
     void serialMaintenancePurgesAndAuditsAnExpiredInputOnce() {
-        record(201, false);
+        insertRecord(201, false);
         service.maintain();
         assertEquals(0, remaining());
         service.maintain();
@@ -125,7 +125,7 @@ class DocGenerationMaintenanceTest {
 
     @Test
     void repeatedCandidateCanOnlyBePurgedAndAuditedOnce() throws Exception {
-        record(200, false);
+        insertRecord(200, false);
         var gate = new CyclicBarrier(2);
         doAnswer(invocation -> {
             var page = invocation.callRealMethod();
@@ -144,8 +144,8 @@ class DocGenerationMaintenanceTest {
 
     @Test
     void failedScanAndFailedRecoveryDoNotBlockOtherRecordsOrReclamation() {
-        record(301, true);
-        record(302, true);
+        insertRecord(301, true);
+        insertRecord(302, true);
         doThrow(new IllegalStateException("scan")).when(repository).expiredInputs(any(), isNull(), anyInt());
         var ready = List.of(mock(DocumentCenter.Version.class), mock(DocumentCenter.Version.class));
         when(files.readyGeneration(301, 0)).thenReturn(ready);
@@ -161,9 +161,9 @@ class DocGenerationMaintenanceTest {
 
     @Test
     void lockedRowMustStillBeStaleAndConflictingFilesAreDiscardedOnlyAfterCommit() {
-        record(401, true);
-        record(402, true);
-        record(403, true);
+        insertRecord(401, true);
+        insertRecord(402, true);
+        insertRecord(403, true);
         doAnswer(invocation -> {
             var page = invocation.callRealMethod();
             jdbc.update("UPDATE biz_doc_generation SET createdAt=? WHERE id=401", LocalDateTime.now(ZoneOffset.UTC));

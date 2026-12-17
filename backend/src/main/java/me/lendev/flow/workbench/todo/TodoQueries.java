@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
 import me.lendev.flow.common.exception.BadRequestException;
+import me.lendev.flow.workbench.WorkbenchLinks;
 import org.springframework.stereotype.Component;
 
 /**
@@ -145,7 +146,7 @@ class TodoQueries {
         String label = registration == null ? todo.sourceModule() : registration.displayName();
         String url = null;
         if (includeLink && isRoleWorkflow(todo)) {
-            url = "/workbench/workflow-task/" + todo.businessId() + "?mode=task&todo=" + todo.id();
+            url = WorkbenchLinks.task(todo.businessId(), todo.id());
         }
         if (includeLink && registration != null) {
             var source = new Source(todo.sourceModule(), todo.businessType(), todo.businessId(), todo.ownerUserId());

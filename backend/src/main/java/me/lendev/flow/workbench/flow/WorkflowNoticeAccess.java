@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 import lombok.RequiredArgsConstructor;
+import me.lendev.flow.workbench.WorkbenchLinks;
 import me.lendev.flow.workbench.todo.TodoAccess;
 import me.lendev.flow.workbench.todo.TodoService;
 import org.springframework.stereotype.Service;
@@ -25,7 +26,6 @@ public class WorkflowNoticeAccess {
     private static final String INSTANCE = "WORKFLOW_INSTANCE";
     private static final String TASK = "WORKFLOW_TASK";
     private static final String TODO = "WORKBENCH_TODO";
-    private static final String FLOW_PATH = "/workbench/workflow-task/";
 
     private final WorkflowRuntimeRepository workflows;
     private final TodoService todos;
@@ -54,22 +54,8 @@ public class WorkflowNoticeAccess {
      */
     public Map<Target, String> targetUrls(int userId, List<Target> targets) {
         if (targets.isEmpty() || !currentViewer(userId)) return Map.of();
-        var tasks = workflows.noticeTargets(ids(targets, TASK));
-        var direct = ids(targets, INSTANCE);
-        var instances = new HashSet<>(direct);
-        tasks.forEach(task -> instances.add(task.flowInstanceId()));
         var urls = new HashMap<Target, String>();
-        if (!instances.isEmpty()) {
-            var visible = workflows.visibleIds(instances, userId, WorkflowRuns.manager());
-            for (long id : direct) {
-                if (visible.contains(id)) urls.put(new Target(INSTANCE, id), FLOW_PATH + id);
-            }
-            for (var task : tasks) {
-                if (visible.contains(task.flowInstanceId())) {
-                    urls.put(new Target(TASK, task.taskId()), FLOW_PATH + task.flowInstanceId() + "?mode=task&todo=" + task.todoId());
-                }
-            }
-        }
+        addWorkflowUrls(userId, targets, urls);
         var todoIds = ids(targets, TODO);
         if (!todoIds.isEmpty() && TodoAccess.can(WORKBENCH_TODO)) {
             for (long id : todos.visibleIds(todoIds, userId)) {
@@ -77,6 +63,24 @@ public class WorkflowNoticeAccess {
             }
         }
         return urls;
+    }
+
+    private void addWorkflowUrls(int userId, List<Target> targets, Map<Target, String> urls) {
+        var tasks = workflows.noticeTargets(ids(targets, TASK));
+        var direct = ids(targets, INSTANCE);
+        var instances = new HashSet<>(direct);
+        tasks.forEach(task -> instances.add(task.flowInstanceId()));
+        if (instances.isEmpty()) return;
+        var visible = workflows.visibleIds(instances, userId, WorkflowRuns.manager());
+        for (long id : direct) {
+            if (visible.contains(id)) urls.put(new Target(INSTANCE, id), WorkbenchLinks.instance(Long.toString(id)));
+        }
+        for (var task : tasks) {
+            if (visible.contains(task.flowInstanceId())) {
+                urls.put(new Target(TASK, task.taskId()),
+                        WorkbenchLinks.task(Long.toString(task.flowInstanceId()), task.todoId()));
+            }
+        }
     }
 
     private static List<Long> ids(List<Target> targets, String type) {

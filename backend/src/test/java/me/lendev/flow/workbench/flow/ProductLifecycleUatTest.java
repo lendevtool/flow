@@ -6,11 +6,10 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
-import me.lendev.flow.support.ApiTestBase;
+import me.lendev.flow.product.ProductScenarioFixture;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -21,11 +20,9 @@ import tools.jackson.databind.node.ObjectNode;
         "spring.datasource.url=jdbc:h2:mem:product_lifecycle_uat;MODE=MySQL;DATABASE_TO_LOWER=TRUE",
         "workflow.business.delivery.poll-ms=600000"
 })
-@Sql({"/db/seed/product-lifecycle-uat-01-configuration.sql", "/db/seed/product-lifecycle-uat-02-scenarios.sql"})
-class ProductLifecycleUatTest extends ApiTestBase {
+class ProductLifecycleUatTest extends ProductScenarioFixture {
 
     private static final String API = "/workbench/products";
-    private static final String PASSWORD = "PclUat!2026";
 
     @Autowired
     WorkflowBusinessDeliveryWorker delivery;

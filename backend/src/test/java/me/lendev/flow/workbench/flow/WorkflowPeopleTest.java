@@ -149,7 +149,8 @@ class WorkflowPeopleTest extends ApiTestBase {
         assertEquals(first.id(), people.active(1, NOW).orElseThrow().getId());
         assertEquals(second.id(), people.active(1, NOW.plusHours(1)).orElseThrow().getId());
         assertTrue(people.active(1, NOW.plusHours(2)).isEmpty());
-        assertThrows(TodoNotFoundException.class, () -> people.owned(first.id(), backup));
+        long firstId = first.id();
+        assertThrows(TodoNotFoundException.class, () -> people.owned(firstId, backup));
         assertThrows(TodoNotFoundException.class, () -> people.owned(Long.MAX_VALUE, 1));
         var cancelled = people.cancel(1, first.id());
         assertEquals("CANCELLED", cancelled.status());

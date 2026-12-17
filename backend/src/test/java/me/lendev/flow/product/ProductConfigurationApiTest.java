@@ -5,10 +5,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import me.lendev.flow.support.ApiTestBase;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.node.ArrayNode;
@@ -16,14 +14,13 @@ import tools.jackson.databind.node.ObjectNode;
 
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:product_configuration_api;MODE=MySQL;DATABASE_TO_LOWER=TRUE")
-@Sql("/db/seed/product-lifecycle-uat-01-configuration.sql")
-class ProductConfigurationApiTest extends ApiTestBase {
+class ProductConfigurationApiTest extends ProductConfigurationFixture {
 
     private static final String CONFIGS = "/workbench/product-lifecycle-definitions";
 
     @Test
     void copiesDraftValidatesOrderPublishesAndRetiresWithoutChangingOldRevision() throws Exception {
-        String manager = login("pcl_config", "PclUat!2026");
+        String manager = login("pcl_config", PASSWORD);
         var published = data(getJson(CONFIGS, manager)).path("pageData").get(0);
         assertFalse(data(getJson(CONFIGS + "/fields", manager)).isEmpty());
         assertFalse(data(getJson(CONFIGS + "/roles", manager)).isEmpty());

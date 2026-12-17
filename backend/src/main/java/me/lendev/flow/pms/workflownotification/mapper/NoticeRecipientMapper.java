@@ -16,7 +16,7 @@ public interface NoticeRecipientMapper extends BaseMapper<NoticeRecipient> {
     @Select("""
         SELECT p.email,
             COALESCE(NULLIF(u.nameCn, ''), NULLIF(u.nameEn, ''), u.username) AS name
-        FROM ` user ` u
+        FROM `user` u
         LEFT JOIN profile p ON p.userId = u.id
         WHERE u.id = #{userId}
             AND u.enable = TRUE

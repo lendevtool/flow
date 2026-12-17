@@ -21,7 +21,7 @@ public class SqlProbe implements Interceptor {
 
     public Sample start() {
         var sample = new Sample();
-        register(sample::record);
+        register(sample::onStatement);
         return sample;
     }
 
@@ -41,13 +41,13 @@ public class SqlProbe implements Interceptor {
         if (observer != null) {
             String sql = ((StatementHandler) invocation.getTarget()).getBoundSql().getSql().stripLeading()
                     .toLowerCase(Locale.ROOT).replace("`", "").replace("\"", "");
-            observer.record(sql);
+            observer.onStatement(sql);
         }
         return invocation.proceed();
     }
 
     interface Observer {
-        void record(String statement);
+        void onStatement(String statement);
     }
 
     public static final class Sample implements AutoCloseable {
@@ -55,7 +55,7 @@ public class SqlProbe implements Interceptor {
         private final long start = System.nanoTime();
         private final long before = allocated();
 
-        private void record(String sql) {
+        private void onStatement(String sql) {
             if (sql.startsWith("select")) selects.add(sql.replaceAll("\\s+", " "));
         }
 

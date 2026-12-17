@@ -8,25 +8,24 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import me.lendev.flow.support.ApiTestBase;
+import me.lendev.flow.product.ProductScenarioFixture;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @TestPropertySource(properties = {
         "spring.datasource.url=jdbc:h2:mem:product_launch_api;MODE=MySQL;DATABASE_TO_LOWER=TRUE",
         "workflow.business.delivery.poll-ms=600000"
 })
-@Sql({"/db/seed/product-lifecycle-uat-01-configuration.sql", "/db/seed/product-lifecycle-uat-02-scenarios.sql"})
-class ProductLaunchApiTest extends ApiTestBase {
+class ProductLaunchApiTest extends ProductScenarioFixture {
 
     private static final String API = "/workbench/products";
-    private static final String PASSWORD = "PclUat!2026";
 
     @Autowired
     WorkflowBusinessDeliveryWorker delivery;

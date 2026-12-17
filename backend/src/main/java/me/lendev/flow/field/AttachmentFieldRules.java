@@ -1,7 +1,6 @@
 package me.lendev.flow.field;
 
 import static me.lendev.flow.field.FieldChecks.*;
-import static me.lendev.flow.field.FieldModels.*;
 
 import java.util.HashSet;
 import java.util.Set;

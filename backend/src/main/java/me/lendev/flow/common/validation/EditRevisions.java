@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 @Component
 @Slf4j
 public class EditRevisions {
-    private static final Pattern DECIMAL = Pattern.compile("[0-9]{1,19}");
+    private static final Pattern DECIMAL = Pattern.compile("\\d{1,19}");
     private final boolean required;
 
     public EditRevisions(@Value("${flow.edit-revision.required:false}") boolean required) {

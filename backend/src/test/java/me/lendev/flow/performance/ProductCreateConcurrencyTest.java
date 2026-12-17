@@ -10,7 +10,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-import me.lendev.flow.support.ApiTestBase;
+import me.lendev.flow.product.ProductConfigurationFixture;
 import org.apache.ibatis.executor.statement.StatementHandler;
 import org.apache.ibatis.plugin.Interceptor;
 import org.apache.ibatis.plugin.Intercepts;
@@ -23,7 +23,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,9 +35,8 @@ import org.springframework.transaction.annotation.Transactional;
         "workflow.business.delivery.enabled=false", "document.cleanup.enabled=false"
 })
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Sql("/db/seed/product-lifecycle-uat-01-configuration.sql")
 @DirtiesContext
-class ProductCreateConcurrencyTest extends ApiTestBase {
+class ProductCreateConcurrencyTest extends ProductConfigurationFixture {
     private static final String PRODUCTS = "/workbench/products";
     private static final String CONFIGS = "/workbench/product-lifecycle-definitions";
 
@@ -51,8 +49,8 @@ class ProductCreateConcurrencyTest extends ApiTestBase {
 
     @Test
     void concurrentCreationKeepsOneFlowPerKeyAndReadsProgressInBatches() throws Exception {
-        String manager = login("pcl_config", "PclUat!2026");
-        String operator = login("pcl_operator", "PclUat!2026");
+        String manager = login("pcl_config", PASSWORD);
+        String operator = login("pcl_operator", PASSWORD);
         var original = data(getJson(CONFIGS, manager)).path("pageData").get(0);
         var draft = data(postJson(CONFIGS, manager, map("code", original.path("code").asString(),
                 "name", "并发发布", "nodes", original.path("nodes"), "operations", original.path("operations"))));

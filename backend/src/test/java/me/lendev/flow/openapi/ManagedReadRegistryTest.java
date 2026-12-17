@@ -32,53 +32,57 @@ class ManagedReadRegistryTest {
     record Row(long id, String name, List<String> internal) {
     }
 
+    private static R<Row> row(String name) {
+        return R.ok(new Row(1L, name, List.of()));
+    }
+
     @RestController
     @Profile("managed-read-fixture")
     static class SourceController {
         public R<Row> read(@RequestParam(name = "day") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate day,
                            @RequestParam(value = "active", required = false) Boolean active) {
-            return null;
+            return row(day + ":" + active);
         }
 
         public R<Row> missing(String q) {
-            return null;
+            return row(q);
         }
 
         public R<Row> defaults(@RequestParam(defaultValue = "1") int q) {
-            return null;
+            return row(Integer.toString(q));
         }
 
         public R<Row> primitive(@RequestParam(required = false) int q) {
-            return null;
+            return row(Integer.toString(q));
         }
 
         public R<Row> annotated(@RequestParam @Deprecated String q) {
-            return null;
+            return row(q);
         }
 
         public R<Row> repeated(@RequestParam("q") String a, @RequestParam("q") String b) {
-            return null;
+            return row(a + ":" + b);
         }
 
         public R<Row> list(@RequestParam List<String> q) {
-            return null;
+            return row(String.join(",", q));
         }
 
         public R<Row> date(@RequestParam LocalDate day) {
-            return null;
+            return row(day.toString());
         }
 
         public R<Row> pattern(@RequestParam @DateTimeFormat(pattern = "yyyy") LocalDate day) {
-            return null;
+            return row(day.toString());
         }
 
         public R<Row> fallback(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE,
                 fallbackPatterns = "yyyy") LocalDate day) {
-            return null;
+            return row(day.toString());
         }
 
         public R<Row> format(@RequestParam @DateTimeFormat String q) {
-            return null;
+            return row(q);
         }
 
         public Row raw() {

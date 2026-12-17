@@ -140,7 +140,7 @@ public interface NotificationGroupMapper extends BaseMapper<NotificationGroupEnt
             u.username,
             CASE WHEN u.id IS NULL THEN 'MISSING' WHEN u.enable = 1 THEN 'ACTIVE' ELSE 'DISABLED' END AS status
         FROM sys_notification_group_user gu
-        LEFT JOIN ` user ` u ON u.id = gu.user_id
+        LEFT JOIN `user` u ON u.id = gu.user_id
         WHERE gu.group_id = #{id}
         ORDER BY gu.user_id
         """)

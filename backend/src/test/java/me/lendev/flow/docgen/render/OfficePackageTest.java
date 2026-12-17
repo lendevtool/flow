@@ -38,7 +38,7 @@ class OfficePackageTest {
     }
 
     private static byte[] manifest(String namespace, String tag, String main, String type) {
-        return xml("<%s xmlns='%s'>\n<Override PartName='/%s' ContentType='%s'/>\n</%s>"
+        return xml("<%s xmlns='%s'>%n<Override PartName='/%s' ContentType='%s'/>%n</%s>"
                 .formatted(tag, namespace, main, type, tag));
     }
 

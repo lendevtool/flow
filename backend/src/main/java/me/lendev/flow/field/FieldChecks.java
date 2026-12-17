@@ -1,7 +1,6 @@
 package me.lendev.flow.field;
 
 import static me.lendev.flow.common.exception.BadRequestException.localized;
-import static me.lendev.flow.field.FieldModels.*;
 
 import java.math.BigDecimal;
 

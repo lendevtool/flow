@@ -48,7 +48,7 @@ public interface WorkflowTaskMapper extends BaseMapper<WorkflowTask> {
             FROM wf_node_task t
             JOIN wf_node_instance n ON n.id = t.nodeInstanceId
             WHERE t.assigneeUserId = #{actor}
-                AND t.` identity ` = 'PRIMARY'
+                AND t.`identity` = 'PRIMARY'
                 AND t.todoId IN
             <foreach collection="todoIds" item="id" open="(" separator="," close=")">
                 #{id}

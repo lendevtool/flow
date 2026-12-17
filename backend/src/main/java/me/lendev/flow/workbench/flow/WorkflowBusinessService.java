@@ -11,11 +11,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeMap;
 
 import lombok.RequiredArgsConstructor;
-import me.lendev.flow.audit.AuditParticipants;
-import me.lendev.flow.audit.AuditSystemContext;
 import me.lendev.flow.common.response.Page;
 import me.lendev.flow.field.FieldModels;
 import me.lendev.flow.field.FieldModels.Option;
@@ -38,11 +35,10 @@ public class WorkflowBusinessService {
 
     static final String INVALID_REQUEST = "error.todo.request";
 
-    private final WorkflowLifecycleService lifecycle;
+    private final WorkflowBusinessLifecycle lifecycle;
     private final WorkflowBusinessTemplates templates;
     private final WorkflowBusinessInstances instances;
     private final WorkflowRuntimeService runtime;
-    private final WorkflowBusinessRegistry modules;
     private final Validator validator;
 
     /**
@@ -259,14 +255,7 @@ public class WorkflowBusinessService {
      */
     public Summary startFromBusiness(Source source, Start input) {
         validate(input);
-        var reference = normalize(source);
-        var module = modules.require(reference.module());
-        var request = new Start(input.requestKey(), input.templateCode(), input.revision(), input.title().strip(),
-                sorted(input.fields()), sorted(input.dimensions()));
-        try (var ignored = AuditSystemContext.open("业务模块 " + reference.module())) {
-            return AuditParticipants.active() ? lifecycle.startInAggregate(module, reference, request)
-                    : lifecycle.startFromBusiness(module, reference, request);
-        }
+        return lifecycle.start(normalize(source), input);
     }
 
     /**
@@ -300,15 +289,7 @@ public class WorkflowBusinessService {
      */
     public Summary cancelFromBusiness(Source source, long flowInstanceId, int actor, Cancel input) {
         validate(input);
-        var reference = normalize(source);
-        if (actor < 1 || flowInstanceId < 1 || !modules.require(reference.module()).mayCancel(reference, actor)) {
-            throw new TodoNotFoundException();
-        }
-        try (var ignored = AuditSystemContext.open("业务模块 " + reference.module())) {
-            var request = new Cancel(input.requestKey(), input.version(), input.reason().strip());
-            return AuditParticipants.active() ? lifecycle.cancelInAggregate(reference, flowInstanceId, actor, request)
-                    : lifecycle.cancelFromBusiness(reference, flowInstanceId, actor, request);
-        }
+        return lifecycle.cancel(normalize(source), flowInstanceId, actor, input);
     }
 
     private static Source normalize(Source source) {
@@ -328,10 +309,6 @@ public class WorkflowBusinessService {
         if (request == null || !validator.validate(request).isEmpty()) {
             throw localized(INVALID_REQUEST);
         }
-    }
-
-    private static <K extends Comparable<K>, V> Map<K, V> sorted(Map<K, V> entries) {
-        return entries == null ? Map.of() : new TreeMap<>(entries);
     }
 
     /**

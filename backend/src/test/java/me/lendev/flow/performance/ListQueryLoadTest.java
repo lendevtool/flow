@@ -7,14 +7,13 @@ import java.util.List;
 import com.zaxxer.hikari.HikariDataSource;
 import me.lendev.flow.pms.inapp.InAppMessageService;
 import me.lendev.flow.pms.inapp.InAppMessageService.Write;
-import me.lendev.flow.support.ApiTestBase;
+import me.lendev.flow.product.ProductScenarioFixture;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -30,8 +29,7 @@ import org.springframework.transaction.support.TransactionTemplate;
         "spring.datasource.hikari.maximum-pool-size=10", "workflow.business.delivery.enabled=false",
         "document.cleanup.enabled=false", "logging.level.root=WARN"
 })
-@Sql({"/db/seed/product-lifecycle-uat-01-configuration.sql", "/db/seed/product-lifecycle-uat-02-scenarios.sql"})
-class ListQueryLoadTest extends ApiTestBase {
+class ListQueryLoadTest extends ProductScenarioFixture {
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired

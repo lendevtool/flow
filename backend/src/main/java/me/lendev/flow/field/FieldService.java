@@ -36,6 +36,7 @@ public class FieldService {
     private static final Set<String> FORMATS = Set.of("EMAIL", "URL");
     private static final Set<String> CHARACTERS = Set.of("CHINESE", "ENGLISH", "DIGITS", "SPACE",
             "SEPARATORS", "CHINESE_PUNCTUATION", "ENGLISH_PUNCTUATION");
+    private static final String MISSING_FIELD = "error.field.missing";
     private static final String INVALID_DICTIONARY = "error.field.dictionary";
 
     private final FieldRepository repository;
@@ -128,7 +129,7 @@ public class FieldService {
      * 读取字段编辑快照，使用与详情相同的缺失语义。
      */
     public FieldEditSnapshot edit(long id) {
-        return repository.edit(id, false).orElseThrow(() -> localized("error.field.missing"));
+        return repository.edit(id, false).orElseThrow(() -> localized(MISSING_FIELD));
     }
 
     /**
@@ -142,7 +143,7 @@ public class FieldService {
     @Audited(AuditOperation.FIELD_UPDATE)
     @Transactional(rollbackFor = Exception.class)
     public void update(Long id, Config config, Long expectedRevision) {
-        var snapshot = repository.edit(id, true).orElseThrow(() -> localized("error.field.missing"));
+        var snapshot = repository.edit(id, true).orElseThrow(() -> localized(MISSING_FIELD));
         revisions.check("field.update", expectedRevision, snapshot.editRevision());
         var before = snapshot.config();
         if (!before.code().equals(config.code())) {
@@ -183,7 +184,7 @@ public class FieldService {
     }
 
     Definition require(long id, boolean lock) {
-        return repository.find(id, lock).orElseThrow(() -> localized("error.field.missing"));
+        return repository.find(id, lock).orElseThrow(() -> localized(MISSING_FIELD));
     }
 
     private List<Option> metadata(String code, Set<String> supported) {

@@ -6,22 +6,22 @@ import java.util.List;
 
 import me.lendev.flow.pms.inapp.InAppMessageService;
 import me.lendev.flow.pms.inapp.InAppMessageService.Write;
-import me.lendev.flow.support.ApiTestBase;
+import me.lendev.flow.product.ProductScenarioFixture;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.jdbc.Sql;
 
 /**
  * 只统计已登录请求，使用与商品验收一致的流程、角色和历史记录。
  */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 @TestPropertySource(properties = {
         "spring.datasource.url=jdbc:h2:mem:query_budget;MODE=MySQL;DATABASE_TO_LOWER=TRUE",
         "workflow.business.delivery.enabled=false", "document.cleanup.enabled=false"
 })
-@Sql({"/db/seed/product-lifecycle-uat-01-configuration.sql", "/db/seed/product-lifecycle-uat-02-scenarios.sql"})
-class BackendQueryBudgetTest extends ApiTestBase {
+class BackendQueryBudgetTest extends ProductScenarioFixture {
     private static final String PRODUCTS = "/workbench/products";
 
     @Autowired

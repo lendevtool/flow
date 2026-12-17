@@ -197,7 +197,7 @@ class JavaOptimizationLoadTest extends ApiTestBase {
         private final LongAdder sortUpdates = new LongAdder();
 
         @Override
-        public void record(String statement) {
+        public void onStatement(String statement) {
             if (statement.startsWith("select") && statement.contains("sys_trading_calendar_day")) {
                 calendarReads.increment();
             }

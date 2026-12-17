@@ -2,6 +2,7 @@ package me.lendev.flow.support;
 
 import cn.hutool.crypto.digest.DigestUtil;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import me.lendev.flow.performance.SqlProbe;
@@ -29,15 +30,22 @@ public abstract class ApiTestBase extends ApiTestSupport {
     @Autowired
     private StringRedisTemplate testRedis;
 
+    protected List<String> fixtureLoginAccounts() {
+        return List.of(ADMIN);
+    }
+
     @BeforeEach
     void clearFixtureAuthQuotas() {
         String prefix = "flow:auth-rate:{auth-rate}:";
         String local = DigestUtil.sha256Hex("127.0.0.1");
-        testRedis.delete(List.of(
+        var keys = new ArrayList<>(List.of(
                 prefix + "login:ip:" + local,
                 prefix + "login:ip:" + DigestUtil.sha256Hex(""),
-                prefix + "login:account:" + DigestUtil.sha256Hex(ADMIN),
                 prefix + "captcha:ip:" + local,
                 prefix + "change-password:account:" + DigestUtil.sha256Hex("1")));
+        for (String account : fixtureLoginAccounts()) {
+            keys.add(prefix + "login:account:" + DigestUtil.sha256Hex(account));
+        }
+        testRedis.delete(keys);
     }
 }

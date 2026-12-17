@@ -1,8 +1,6 @@
 package me.lendev.flow.support;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -15,7 +13,6 @@ import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.core.io.Resource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 
 /**
@@ -75,20 +72,10 @@ public final class MysqlSandbox implements ApplicationContextInitializer<Configu
     }
 
     /**
-     * 在已经核验的空库初始化全量结构或评审版本。
+     * 在已经核验的空库初始化全量结构。
      */
-    public static void schema(Connection connection, boolean baseline) throws IOException {
-        Resource resource = baseline
-                ? new ByteArrayResource(Files.readAllBytes(Path.of(required("FLOW_IT_BASELINE"))))
-                : new ClassPathResource("db/mysql.sql");
-        ScriptUtils.executeSqlScript(connection, resource);
-    }
-
-    /**
-     * 只执行评审基线之后的编辑版本增量。
-     */
-    public static void migrate(Connection db) {
-        ScriptUtils.executeSqlScript(db, new ClassPathResource("db/migration/2026-12-12-edit-revision.sql"));
+    public static void schema(Connection connection) {
+        ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/mysql.sql"));
     }
 
     /**
@@ -106,9 +93,7 @@ public final class MysqlSandbox implements ApplicationContextInitializer<Configu
         int database = REDIS.getAndIncrement();
         if (database >= TestRedis.EMBEDDED_DATABASES) throw new IllegalStateException("临时 Redis 库已用尽");
         try (var db = open()) {
-            boolean upgrade = context.getEnvironment().getProperty("flow.it.upgrade", Boolean.class, false);
-            schema(db, upgrade);
-            if (upgrade) migrate(db);
+            schema(db);
             var fixture = new ClassPathResource("db/test-data.sql");
             String sql = fixture.getContentAsString(java.nio.charset.StandardCharsets.UTF_8)
                     .replace("RANDOM_UUID()", "UUID()");

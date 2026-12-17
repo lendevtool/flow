@@ -38,7 +38,7 @@ class MysqlLifecycleIT extends ProductLifecycleUatTest {
     }
 
     private void compete(boolean delist, boolean concurrent) throws Exception {
-        String token = login("pcl_operator", "PclUat!2026");
+        String token = login("pcl_operator", PASSWORD);
         String root = "/workbench/products/";
         long id = jdbc.queryForObject("SELECT id FROM wb_product WHERE code='UAT-PCL-SALE'", Long.class);
         String sku = data(getJson(root + id + "/skus", token)).get(0).path("id").asString();

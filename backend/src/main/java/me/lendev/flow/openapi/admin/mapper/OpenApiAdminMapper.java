@@ -210,7 +210,7 @@ public interface OpenApiAdminMapper {
             + " ORDER BY display_name, u.id " + PAGE + END_SCRIPT)
     List<OwnerOption> pageOwners(@Param("keyword") String keyword, @Param("page") Pagination page);
 
-    @Select("SELECT u.id FROM ` user ` u WHERE u.id = #{id} AND u.enable = 1 FOR UPDATE")
+    @Select("SELECT u.id FROM `user` u WHERE u.id = #{id} AND u.enable = 1 FOR UPDATE")
     Integer lockEnabledOwner(@Param("id") int id);
 
     String GRANT_COLUMNS = """
